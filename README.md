@@ -1,13 +1,44 @@
-# 小音 Little Sound
+<p align="center"><img src="assets/app-icon.png" width="96" alt="小音 Little Sound"></p>
 
-An offline AI stem separator for music producers, by **Pinganrufeng Studios**.
-Drop in a song, get **Vocals, Drums, Bass and Instrumental**, solo and mix them, and
-download them with clear names such as `Afrobeat – Drums – 102BPM – Am.wav`.
-After installation everything runs on the computer: no account, no uploads, no network calls.
+<h1 align="center">小音 Little Sound</h1>
+<p align="center"><i>Music is sound, woven into delight. 「音乐，是悦耳之声的交织。」</i></p>
+<p align="center">An offline AI stem separator for music producers, by <b>Pinganrufeng Studios</b>.</p>
 
-This is **Version 1** from the product brief: splash and language choice, upload and batch
-queue, the main split, stem cards, downloads, Download all, history and settings. BPM and key
-detection (planned for v2) is already in, as an estimate.
+---
+
+Drop in a song and get **Vocals, Drums, Bass and Instrumental**. Solo them, mix them, and
+download them with names your DAW will thank you for, like `Afrobeat – Drums – 102BPM – Am.wav`.
+
+Everything runs on your own computer. No account, no uploads, no internet after install.
+English and 中文 throughout.
+
+![The mixer view](docs/mixer.jpg)
+
+## Download (Windows)
+
+Every push to `main` builds a Windows installer automatically. Open the latest successful run under
+**Actions → Windows installer**, download **LittleSound-Windows-installer** from "Artifacts",
+unzip it and run `Little Sound_x.y.z_x64-setup.exe`. You need about 2 GB free on C: for the install.
+
+## What's in it
+
+| | |
+|---|---|
+| **Upload** | Drag and drop or browse, several files at once. MP3, WAV, FLAC, AIFF, AAC/M4A, OGG, OPUS, WMA, ALAC, and the audio of MP4/MOV/MKV. Shows length, sample rate, bit depth, BPM and key. |
+| **Split** | Vocals, Drums, Bass, Instrumental. Real progress with time left, cancel any time, Try again if something fails. |
+| **Mixer** | A colour-coded waveform per stem with zoom, plus play, solo, mute, volume and pan. |
+| **Download** | WAV/AIFF (16, 24, 32-bit float), FLAC, MP3, AAC, OGG at 44.1/48/96 kHz. Download all as a folder or ZIP, one format or one per stem. Every stem starts at 0:00 and has the same length. |
+| **History** | Every split saved on your machine. Search, rename, re-export, delete, and a storage meter. |
+| **Hardware** | Uses the GPU (DirectML or CUDA) when it can, and switches to the CPU by itself when the GPU can't cope. |
+
+<p align="center"><img src="docs/splash-zh.jpg" width="640" alt="Opening animation in Chinese"></p>
+
+## Roadmap
+
+1. ✅ **v1**: splash, language switch, upload, main split, stem cards, downloads, history
+2. **v2**: split further (kick, snare, hats… / lead and backing vocals / guitar, keys…), drag to DAW, Studio quality mode
+3. **v3**: Sample workspace (one-shots, loops) and Reference workspace (A/B against a pro track)
+4. Later: macOS, mobile, MIDI export of drums
 
 ## How it is built
 
@@ -63,7 +94,7 @@ npx tauri dev                                     # desktop window, starts the e
 `python scripts/make_test_song.py out/` writes a synthetic 4-part song with its true parts,
 for measuring separation without copyrighted music.
 
-## What was tested (Linux build machine, CPU only)
+## What was tested
 
 * Engine end to end: import (WAV, MP3, MP4 video), BPM/key, split, progress and time left,
   cancel mid-split, export to WAV 24-bit, AIFF 32-bit float, FLAC 24-bit at 48 kHz, MP3 320,
@@ -77,9 +108,12 @@ for measuring separation without copyrighted music.
 * Speed here: about 0.7 s of work per second of audio on 4 CPU cores. A GPU through
   DirectML should be several times faster; this has not been measured yet.
 
+* Windows: the installer is built and the packaged engine is smoke-tested on every push
+  (GitHub Actions, windows-latest). It has been installed on a real Windows 11 laptop, where
+  DirectML failed on Intel HD graphics; the engine now falls back to the CPU on its own.
+
 ## Not done yet
 
-* No Windows installer has been built or run on Windows yet.
-* Vocal quality on real songs has not been listened to.
+* Vocal quality on real songs has not been rated yet.
 * The model update check is a switch that stays off; there is no network code.
 * Split further, drag to DAW and the Studio mode are v2; Sample and Reference workspaces are v3.

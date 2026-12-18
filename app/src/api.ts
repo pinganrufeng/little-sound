@@ -151,6 +151,7 @@ export const api = {
   importPath: (path: string) => req<ImportItem>("POST", "/api/import/path", { path }),
   startJob: (import_id: string, name?: string) => req<Job>("POST", "/api/jobs", { import_id, name }),
   jobs: () => req<Job[]>("GET", "/api/jobs"),
+  retry: (projectId: string) => req<Job>("POST", `/api/projects/${projectId}/retry`),
   cancelJob: (id: string) => req<Job>("DELETE", `/api/jobs/${id}`),
   projects: (q = "") => req<Project[]>("GET", `/api/projects?q=${encodeURIComponent(q)}`),
   project: (id: string) => req<Project>("GET", `/api/projects/${id}`),

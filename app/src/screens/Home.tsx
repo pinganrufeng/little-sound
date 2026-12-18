@@ -161,7 +161,7 @@ export default function Home() {
             />
           ))}
           {visibleJobs.map((j) => (
-            <JobRow key={j.id} job={j} t={t} lang={lang} onOpen={() => go({ name: "project", id: j.project_id })} onCancel={() => api.cancelJob(j.id).then(refreshJobs)} />
+            <JobRow key={j.id} job={j} t={t} lang={lang} onOpen={() => go({ name: "project", id: j.project_id })} onCancel={() => api.cancelJob(j.id).then(refreshJobs)} onRetry={() => api.retry(j.project_id).then(refreshJobs).catch((e) => setErrors((er) => [...er, e.message]))} />
           ))}
         </div>
       )}
@@ -212,7 +212,7 @@ function PendingRow({ item, t, onName, onStart, onRemove }: { item: ImportItem; 
   );
 }
 
-function JobRow({ job, t, lang, onOpen, onCancel }: { job: Job; t: Strings; lang: "en" | "zh"; onOpen: () => void; onCancel: () => void }) {
+function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Strings; lang: "en" | "zh"; onOpen: () => void; onCancel: () => void; onRetry: () => void }) {
   const active = ACTIVE.includes(job.state);
   const label = { queued: t.waiting, decoding: t.decoding, separating: t.separating, saving: t.saving, done: t.done, error: t.error, cancelled: t.cancelled }[job.state];
   return (
@@ -234,6 +234,11 @@ function JobRow({ job, t, lang, onOpen, onCancel }: { job: Job; t: Strings; lang
       </div>
       <div className="row">
         {active && <button onClick={onCancel}>{t.cancel}</button>}
+        {job.state === "error" && (
+          <button className="primary" onClick={onRetry}>
+            ↻ {t.retry}
+          </button>
+        )}
         {job.state === "done" && (
           <button className="primary" onClick={onOpen}>
             {t.open}

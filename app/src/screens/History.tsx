@@ -6,7 +6,7 @@ import { DownloadAllDialog } from "../components/ExportDialogs";
 import { formatBytes, formatTime } from "../i18n";
 
 export default function History() {
-  const { t, lang, go } = useApp();
+  const { t, lang, go, refreshJobs } = useApp();
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Project[]>([]);
   const [storage, setStorage] = useState<Storage | null>(null);
@@ -74,9 +74,26 @@ export default function History() {
                 {p.status === "error" && <span className="error-text">{t.error}</span>}
               </div>
               <div className="actions">
-                <button disabled={p.status !== "done"} onClick={() => go({ name: "project", id: p.id })}>
-                  {t.open}
-                </button>
+                {p.status === "error" ? (
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      api
+                        .retry(p.id)
+                        .then(() => {
+                          refreshJobs();
+                          go({ name: "home" });
+                        })
+                        .catch((e) => alert(e.message))
+                    }
+                  >
+                    ↻ {t.retry}
+                  </button>
+                ) : (
+                  <button disabled={p.status !== "done"} onClick={() => go({ name: "project", id: p.id })}>
+                    {t.open}
+                  </button>
+                )}
                 <button disabled={p.status !== "done"} onClick={() => setExporting(p)}>
                   {t.reexport}
                 </button>

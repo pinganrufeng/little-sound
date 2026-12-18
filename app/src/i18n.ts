@@ -124,6 +124,7 @@ const en = {
   original: "Original",
   dragHint: "Tip: download stems as 24-bit WAV and drop them into FL Studio, Ableton or Logic. They all start at 0:00 and line up.",
   unsupported: "is not a supported file type",
+  retry: "Try again",
   gpuFallback: "Your graphics chip couldn't run the AI model, so this split ran on the CPU. Little Sound will use the CPU from now on.",
 };
 
@@ -251,6 +252,7 @@ const zh: typeof en = {
   original: "原曲",
   dragHint: "小提示：把分轨下载为 24 位 WAV，再拖进 FL Studio、Ableton 或 Logic。所有分轨都从 0:00 开始，自动对齐。",
   unsupported: "不是支持的文件类型",
+  retry: "重试",
   gpuFallback: "你的显卡无法运行这个 AI 模型，所以这次改用 CPU 分离。以后小音会默认使用 CPU。",
 };
 

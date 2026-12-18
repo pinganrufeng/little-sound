@@ -139,6 +139,24 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         src = lib.source_path(project["id"])
         return jobs.submit(project["id"], name, src, item["info"]["duration"]).to_dict()
 
+    @app.post("/api/projects/{pid}/retry", dependencies=[api])
+    def retry_project(pid: str):
+        """Run a failed split again from the saved copy of the song."""
+        project = lib.get(pid)
+        if project["status"] == "done":
+            raise ValueError("This song is already split.")
+        if any(j.project_id == pid and j.state in ("queued", "decoding", "separating", "saving") for j in jobs.jobs.values()):
+            raise ValueError("This song is already being split.")
+        src = lib.source_path(pid)
+        if not src:
+            raise ValueError("The original song is no longer saved. Add it again.")
+        for jid in [j.id for j in jobs.jobs.values() if j.project_id == pid]:
+            jobs.jobs.pop(jid)
+        project["status"] = "processing"
+        project.pop("error", None)
+        lib.save(project)
+        return jobs.submit(pid, project["name"], src, project["info"]["duration"]).to_dict()
+
     @app.get("/api/jobs", dependencies=[api])
     def list_jobs():
         return jobs.list()

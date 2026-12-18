@@ -83,6 +83,7 @@ export interface Job {
   progress: number;
   eta: number | null;
   error: string | null;
+  notice: "gpu_fallback" | null;
   backend: string | null;
   duration: number;
 }

@@ -18,14 +18,14 @@ if ($Studio) { & .venv\Scripts\pip install -r engine\requirements-studio.txt tor
 Write-Host "2/5  Models (downloaded once, then bundled)" -ForegroundColor Magenta
 if ($Studio) { & .venv\Scripts\python scripts\fetch_models.py --studio } else { & .venv\Scripts\python scripts\fetch_models.py }
 
-Write-Host "3/5  FFmpeg (LGPL build)" -ForegroundColor Magenta
+Write-Host "3/5  FFmpeg (LGPL, shared DLLs: much smaller than two static .exe files)" -ForegroundColor Magenta
 if (-not (Test-Path build\ffmpeg\ffmpeg.exe)) {
   $zip = "$env:TEMP\ffmpeg-lgpl.zip"
-  Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip" -OutFile $zip
+  Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip" -OutFile $zip
   $tmp = "$env:TEMP\ffmpeg-lgpl"
   if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
   Expand-Archive $zip $tmp
-  Get-ChildItem $tmp -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination build\ffmpeg
+  Get-ChildItem $tmp -Recurse -Include ffmpeg.exe, ffprobe.exe, *.dll | Where-Object { $_.FullName -match '\\bin\\' } | Copy-Item -Destination build\ffmpeg
   Get-ChildItem $tmp -Recurse -Filter LICENSE.txt | Select-Object -First 1 | Copy-Item -Destination build\ffmpeg\LICENSE-ffmpeg.txt
 }
 

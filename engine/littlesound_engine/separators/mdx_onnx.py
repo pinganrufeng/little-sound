@@ -92,6 +92,7 @@ class MdxOnnxSeparator(Separator):
         self.specs = specs or DEFAULT_SPECS
         self.batch_size = batch_size
         self._sessions: dict[str, object] = {}
+        self.fell_back_to_cpu: str | None = None  # the GPU error, if the GPU failed and the CPU took over
 
     @classmethod
     def available(cls, model_dir: str) -> bool:
@@ -118,7 +119,28 @@ class MdxOnnxSeparator(Separator):
         on_progress: Callable[[float], None] = lambda f: None,
         is_cancelled: Callable[[], bool] = lambda: False,
     ) -> StemResult:
-        """mix: float32 [2, N] at 44.1 kHz. Returns {stem: [2, N]}."""
+        """mix: float32 [2, N] at 44.1 kHz. Returns {stem: [2, N]}.
+
+        If the GPU fails (old or unsupported graphics chips often do under DirectML),
+        the split restarts on the CPU instead of failing.
+        """
+        try:
+            return self._separate(mix, on_progress, is_cancelled)
+        except CancelledError:
+            raise
+        except Exception as e:
+            if self.device == "cpu" or not self._uses_gpu():
+                raise
+            self.fell_back_to_cpu = str(e).strip().splitlines()[-1][:300] if str(e).strip() else repr(e)
+            self.device = "cpu"
+            self._sessions.clear()
+            on_progress(0.0)
+            return self._separate(mix, on_progress, is_cancelled)
+
+    def _uses_gpu(self) -> bool:
+        return onnx_providers(self.device)[0] != "CPUExecutionProvider"
+
+    def _separate(self, mix, on_progress, is_cancelled) -> StemResult:
         total = sum(self._chunks(s, mix.shape[1]) for s in self.specs)
         done = [0]
 

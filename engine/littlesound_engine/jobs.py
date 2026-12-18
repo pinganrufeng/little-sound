@@ -70,6 +70,7 @@ class Job:
         self.eta = None
         self.started = None
         self.error = None
+        self.notice = None
         self.backend = None
         self.cancel_event = threading.Event()
         self._expected = None
@@ -78,7 +79,7 @@ class Job:
         return {
             "id": self.id, "project_id": self.project_id, "name": self.name, "state": self.state,
             "progress": round(self.progress, 4), "eta": None if self.eta is None else round(self.eta),
-            "error": self.error, "backend": self.backend, "duration": self.duration,
+            "error": self.error, "notice": self.notice, "backend": self.backend, "duration": self.duration,
         }
 
 
@@ -174,6 +175,12 @@ class JobManager:
 
         stems = sep.separate(mix, on_progress=on_progress, is_cancelled=job.cancel_event.is_set)
         sep_time = time.time() - t0
+        if getattr(sep, "fell_back_to_cpu", None):
+            # remember: this computer's GPU can't run the models, use the CPU from now on
+            print("GPU failed, switched to CPU:", sep.fell_back_to_cpu, flush=True)
+            self.lib.update_settings({"device": "cpu"})
+            job.notice = "gpu_fallback"
+            skey = self._speed_key(sep)
 
         job.state = "saving"
         n = mix.shape[1]

@@ -229,6 +229,7 @@ function JobRow({ job, t, lang, onOpen, onCancel }: { job: Job; t: Strings; lang
             <div style={{ width: `${Math.max(2, job.progress * 100)}%` }} />
           </div>
         )}
+        {job.notice === "gpu_fallback" && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{t.gpuFallback}</div>}
         {job.error && <div className="error-text" style={{ fontSize: 12, marginTop: 4 }}>{job.error}</div>}
       </div>
       <div className="row">

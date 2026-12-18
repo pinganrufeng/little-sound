@@ -1,0 +1,44 @@
+# Builds the 小音 Little Sound installer for Windows (64-bit).
+# Needs: Python 3.11 or 3.12, Node.js 20+, Rust (rustup, MSVC toolchain), and the
+# "Desktop development with C++" workload from Visual Studio Build Tools.
+# Run from the repository root in PowerShell:   .\scripts\build_windows.ps1
+# Add -Studio to also bundle the htdemucs model (bigger installer, cleaner split).
+param([switch]$Studio)
+$ErrorActionPreference = "Stop"
+$Root = Resolve-Path "$PSScriptRoot\.."
+Set-Location $Root
+New-Item -ItemType Directory -Force build\engine, build\models, build\ffmpeg | Out-Null
+
+Write-Host "1/5  Python environment for the engine" -ForegroundColor Magenta
+if (-not (Test-Path .venv)) { python -m venv .venv }
+& .venv\Scripts\python -m pip install --upgrade pip
+& .venv\Scripts\pip install -r engine\requirements.txt pyinstaller
+if ($Studio) { & .venv\Scripts\pip install -r engine\requirements-studio.txt torch-directml }
+
+Write-Host "2/5  Models (downloaded once, then bundled)" -ForegroundColor Magenta
+if ($Studio) { & .venv\Scripts\python scripts\fetch_models.py --studio } else { & .venv\Scripts\python scripts\fetch_models.py }
+
+Write-Host "3/5  FFmpeg (LGPL build)" -ForegroundColor Magenta
+if (-not (Test-Path build\ffmpeg\ffmpeg.exe)) {
+  $zip = "$env:TEMP\ffmpeg-lgpl.zip"
+  Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip" -OutFile $zip
+  $tmp = "$env:TEMP\ffmpeg-lgpl"
+  if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+  Expand-Archive $zip $tmp
+  Get-ChildItem $tmp -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination build\ffmpeg
+  Get-ChildItem $tmp -Recurse -Filter LICENSE.txt | Select-Object -First 1 | Copy-Item -Destination build\ffmpeg\LICENSE-ffmpeg.txt
+}
+
+Write-Host "4/5  Engine executable" -ForegroundColor Magenta
+Push-Location engine
+& ..\.venv\Scripts\pyinstaller littlesound-engine.spec --noconfirm --distpath ..\build\pyi --workpath ..\build\pyi-work
+Pop-Location
+Remove-Item -Recurse -Force build\engine
+Move-Item build\pyi\engine build\engine
+
+Write-Host "5/5  Desktop app and installer" -ForegroundColor Magenta
+Push-Location app
+npm ci
+npx tauri build
+Pop-Location
+Write-Host "Done. Installer: app\src-tauri\target\release\bundle\nsis\" -ForegroundColor Green

@@ -1,0 +1,8 @@
+numpy>=1.26
+soundfile>=0.12
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+# Windows: onnxruntime-directml (any GPU via DirectML). NVIDIA-only alternative: onnxruntime-gpu.
+onnxruntime-directml>=1.18 ; sys_platform == "win32"
+onnxruntime>=1.18 ; sys_platform != "win32"

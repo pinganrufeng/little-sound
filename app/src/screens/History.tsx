@@ -1,0 +1,144 @@
+import { useEffect, useState } from "react";
+import { useApp } from "../App";
+import { api, type Project, type Storage } from "../api";
+import Waveform from "../components/Waveform";
+import { DownloadAllDialog } from "../components/ExportDialogs";
+import { formatBytes, formatTime } from "../i18n";
+
+export default function History() {
+  const { t, lang, go } = useApp();
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<Project[]>([]);
+  const [storage, setStorage] = useState<Storage | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const [exporting, setExporting] = useState<Project | null>(null);
+
+  const load = () => {
+    api.projects(q).then(setItems);
+    api.storage().then(setStorage);
+  };
+  useEffect(() => {
+    const id = setTimeout(load, 150);
+    return () => clearTimeout(id);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const date = (s: number) =>
+    new Date(s * 1000).toLocaleString(lang === "zh" ? "zh-CN" : undefined, { dateStyle: "medium", timeStyle: "short" });
+
+  const total = storage ? Math.max(storage.total, 1) : 1;
+
+  return (
+    <div className="page">
+      <h1>{t.historyTitle}</h1>
+      <div className="row" style={{ marginTop: 12 }}>
+        <input type="search" placeholder={t.search} value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, maxWidth: 420 }} />
+      </div>
+
+      {items.length === 0 ? (
+        <div className="muted" style={{ marginTop: 24 }}>
+          {t.noProjects}
+        </div>
+      ) : (
+        <div className="history-grid">
+          {items.map((p) => (
+            <div key={p.id} className="hcard card">
+              <Waveform className="thumb" peaks={p.thumbnail} color="var(--accent)" />
+              {renaming === p.id ? (
+                <form
+                  className="row"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await api.rename(p.id, newName);
+                    setRenaming(null);
+                    load();
+                  }}
+                >
+                  <input type="text" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} style={{ flex: 1 }} />
+                  <button className="primary" type="submit">
+                    ✓
+                  </button>
+                </form>
+              ) : (
+                <b>{p.name}</b>
+              )}
+              <div className="facts muted" style={{ marginTop: 0 }}>
+                <span>{date(p.created)}</span>
+                <span>{formatTime(p.info.duration)}</span>
+                <span>
+                  <b>{p.bpm ?? "–"}</b> BPM
+                </span>
+                <span>
+                  <b>{p.key ?? "–"}</b>
+                </span>
+                {p.status === "error" && <span className="error-text">{t.error}</span>}
+              </div>
+              <div className="actions">
+                <button disabled={p.status !== "done"} onClick={() => go({ name: "project", id: p.id })}>
+                  {t.open}
+                </button>
+                <button disabled={p.status !== "done"} onClick={() => setExporting(p)}>
+                  {t.reexport}
+                </button>
+                <button
+                  onClick={() => {
+                    setRenaming(p.id);
+                    setNewName(p.name);
+                  }}
+                >
+                  {t.rename}
+                </button>
+                <button
+                  onClick={async () => {
+                    if (confirm(t.confirmDelete)) {
+                      await api.deleteProject(p.id);
+                      load();
+                    }
+                  }}
+                >
+                  {t.delete}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {storage && (
+        <div className="card" style={{ padding: "16px 20px", marginTop: 28, maxWidth: 640 }}>
+          <h2>{t.storage}</h2>
+          <div className="meter">
+            <div style={{ width: `${(storage.stems / total) * 100}%`, background: "var(--accent)" }} />
+            <div style={{ width: `${(storage.sources / total) * 100}%`, background: "var(--c-vocals)" }} />
+            <div style={{ width: `${(storage.cache / total) * 100}%`, background: "var(--c-drums)" }} />
+          </div>
+          <div className="facts muted">
+            <span>
+              <span style={{ color: "var(--accent)" }}>●</span> {t.storageStems} <b>{formatBytes(storage.stems)}</b>
+            </span>
+            <span>
+              <span style={{ color: "var(--c-vocals)" }}>●</span> {t.storageSources} <b>{formatBytes(storage.sources)}</b>
+            </span>
+            <span>
+              <span style={{ color: "var(--c-drums)" }}>●</span> {t.storageCache} <b>{formatBytes(storage.cache)}</b>
+            </span>
+            <span>
+              {formatBytes(storage.free)} {t.storageFree}
+            </span>
+          </div>
+          <div className="row" style={{ marginTop: 12 }}>
+            <button onClick={() => api.clearCache().then(setStorage)}>{t.clearCache}</button>
+            <button
+              onClick={() => {
+                if (confirm(t.keepStemsOnlyConfirm)) api.keepStemsOnly().then(setStorage).catch((e) => alert(e.message));
+              }}
+            >
+              {t.keepStemsOnly}
+            </button>
+          </div>
+        </div>
+      )}
+      {exporting && <DownloadAllDialog project={exporting} onClose={() => setExporting(null)} />}
+    </div>
+  );
+}

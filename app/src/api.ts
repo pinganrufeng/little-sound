@@ -1,0 +1,202 @@
+// Talks to the local separation engine (127.0.0.1 only, per-launch token).
+
+export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+let base = "";
+let token = "";
+
+export interface EngineInfo {
+  port: number;
+  token: string;
+}
+
+export async function connect(): Promise<void> {
+  if (isTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    for (let i = 0; i < 600; i++) {
+      const info = await invoke<EngineInfo | null>("engine_info");
+      if (info) {
+        base = `http://127.0.0.1:${info.port}`;
+        token = info.token;
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error("engine did not start");
+  }
+  // Browser (development): ?engine=PORT&token=TOKEN, or Vite env variables
+  const q = new URLSearchParams(location.search);
+  const port = q.get("engine") || import.meta.env.VITE_ENGINE_PORT || "8765";
+  token = q.get("token") || import.meta.env.VITE_ENGINE_TOKEN || "";
+  base = `http://127.0.0.1:${port}`;
+}
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: { "X-LS-Token": token } };
+  if (body instanceof FormData) init.body = body;
+  else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    (init.headers as Record<string, string>)["Content-Type"] = "application/json";
+  }
+  const r = await fetch(base + path, init);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try {
+      msg = (await r.json()).detail ?? msg;
+    } catch {
+      /* not json */
+    }
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return r.json() as Promise<T>;
+}
+
+export const fileUrl = (path: string) => `${base}/api/file?path=${encodeURIComponent(path)}&t=${encodeURIComponent(token)}`;
+export const audioUrl = (pid: string, stem: string) => `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}`;
+
+// ---------- types ----------
+export interface AudioInfo {
+  duration: number;
+  sample_rate: number;
+  bit_depth: number | null;
+  channels: number;
+  codec: string;
+  container: string;
+  has_video: boolean;
+}
+
+export interface ImportItem {
+  id: string;
+  file: string;
+  name: string;
+  info: AudioInfo;
+  bpm: number | null;
+  key: string | null;
+  thumbnail: number[];
+}
+
+export interface Job {
+  id: string;
+  project_id: string;
+  name: string;
+  state: "queued" | "decoding" | "separating" | "saving" | "done" | "error" | "cancelled";
+  progress: number;
+  eta: number | null;
+  error: string | null;
+  backend: string | null;
+  duration: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  created: number;
+  source_file: string;
+  info: AudioInfo;
+  bpm: number | null;
+  key: string | null;
+  stems: { id: string; parent: string | null }[];
+  status: "processing" | "done" | "error";
+  error?: string;
+  backend: string | null;
+  thumbnail: number[];
+  length_samples?: number;
+  source_removed?: boolean;
+}
+
+export interface ExportFormat {
+  format: "wav" | "aiff" | "flac" | "mp3" | "aac" | "ogg";
+  bit_depth: 16 | 24 | 32;
+  bitrate: 128 | 192 | 256 | 320;
+  sample_rate: 44100 | 48000 | 96000;
+}
+
+export interface Settings {
+  language: "en" | "zh" | null;
+  theme: "dark" | "light";
+  export: ExportFormat;
+  output_dir: string;
+  device: "auto" | "gpu" | "cpu";
+  model: "auto" | "htdemucs" | "mdx";
+  models_dir: string | null;
+  update_check: boolean;
+}
+
+export interface Health {
+  version: string;
+  device: { gpu: boolean; provider: string; label: string };
+  models: { dir: string; htdemucs: boolean; mdx: boolean };
+  data_dir: string;
+}
+
+export interface Storage {
+  stems: number;
+  sources: number;
+  cache: number;
+  total: number;
+  free: number | null;
+}
+
+// ---------- calls ----------
+export const api = {
+  health: () => req<Health>("GET", "/api/health"),
+  settings: () => req<Settings>("GET", "/api/settings"),
+  saveSettings: (patch: Partial<Settings>) => req<Settings>("PUT", "/api/settings", patch),
+  importFile: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    return req<ImportItem>("POST", "/api/import/upload", fd);
+  },
+  importPath: (path: string) => req<ImportItem>("POST", "/api/import/path", { path }),
+  startJob: (import_id: string, name?: string) => req<Job>("POST", "/api/jobs", { import_id, name }),
+  jobs: () => req<Job[]>("GET", "/api/jobs"),
+  cancelJob: (id: string) => req<Job>("DELETE", `/api/jobs/${id}`),
+  projects: (q = "") => req<Project[]>("GET", `/api/projects?q=${encodeURIComponent(q)}`),
+  project: (id: string) => req<Project>("GET", `/api/projects/${id}`),
+  peaks: (id: string) => req<Record<string, number[]>>("GET", `/api/projects/${id}/peaks`),
+  rename: (id: string, name: string) => req<Project>("PATCH", `/api/projects/${id}`, { name }),
+  deleteProject: (id: string) => req<{ ok: boolean }>("DELETE", `/api/projects/${id}`),
+  export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string) =>
+    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang }),
+  reveal: (path: string) => req<{ ok: boolean }>("POST", "/api/reveal", { path }),
+  storage: () => req<Storage>("GET", "/api/storage"),
+  clearCache: () => req<Storage>("POST", "/api/storage/clear-cache"),
+  keepStemsOnly: () => req<Storage>("POST", "/api/storage/keep-stems-only"),
+};
+
+// ---------- desktop helpers (no-ops in a normal browser) ----------
+const AUDIO_EXT = ["mp3", "wav", "flac", "aif", "aiff", "aac", "m4a", "ogg", "oga", "opus", "wma", "alac", "caf", "mp4", "mov", "mkv", "webm"];
+
+export async function pickFiles(): Promise<string[] | null> {
+  if (!isTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ multiple: true, filters: [{ name: "Audio / Video", extensions: AUDIO_EXT }] });
+  if (!r) return [];
+  return Array.isArray(r) ? r : [r];
+}
+
+export async function pickFolder(): Promise<string | null> {
+  if (!isTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ directory: true });
+  return typeof r === "string" ? r : null;
+}
+
+export async function onNativeDrop(cb: (paths: string[]) => void, hover: (on: boolean) => void): Promise<() => void> {
+  if (!isTauri) return () => {};
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview().onDragDropEvent((e) => {
+    const p = e.payload;
+    if (p.type === "enter" || p.type === "over") hover(true);
+    else if (p.type === "leave") hover(false);
+    else if (p.type === "drop") {
+      hover(false);
+      cb(p.paths);
+    }
+  });
+}
+
+export function isSupported(name: string): boolean {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  return AUDIO_EXT.includes(ext);
+}

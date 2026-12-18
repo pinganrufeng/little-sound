@@ -1,0 +1,3 @@
+# Optional: the htdemucs backend (cleaner main split, bigger installer).
+torch>=2.2
+demucs>=4.0.1

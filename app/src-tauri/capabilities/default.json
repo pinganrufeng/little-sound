@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window may open file and folder pickers and read the engine address.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

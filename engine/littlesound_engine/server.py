@@ -1,0 +1,247 @@
+"""Local HTTP API for the app window. Listens on 127.0.0.1 only and needs a
+per-launch token, so web pages in a browser cannot talk to it."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import uuid
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from . import __version__, analysis, audio_io, device, exporter
+from .jobs import JobManager, models_status
+from .library import Library
+
+ALLOWED_ORIGINS = [
+    "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
+    "http://localhost:5173", "http://127.0.0.1:5173",
+]
+
+
+class PathIn(BaseModel):
+    path: str
+
+
+class JobIn(BaseModel):
+    import_id: str
+    name: str | None = None
+
+
+class RenameIn(BaseModel):
+    name: str
+
+
+class ExportIn(BaseModel):
+    items: list[dict]
+    mode: str = "folder"  # folder | zip
+    lang: str = "en"
+    dest: str | None = None
+
+
+class RevealIn(BaseModel):
+    path: str
+
+
+def create_app(token: str, data_dir: str | None = None) -> FastAPI:
+    lib = Library(data_dir)
+    jobs = JobManager(lib)
+    imports: dict[str, dict] = {}
+    app = FastAPI(title="Little Sound engine", version=__version__)
+    app.add_middleware(
+        CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["*"], allow_headers=["*"],
+        expose_headers=["Content-Disposition"],
+    )
+
+    def auth(x_ls_token: str | None = Header(default=None), t: str | None = Query(default=None)):
+        if token and token not in (x_ls_token, t):
+            raise HTTPException(401, "bad token")
+
+    api = Depends(auth)
+
+    @app.exception_handler(KeyError)
+    async def _nf(_: Request, e: KeyError):
+        return JSONResponse({"detail": f"Not found: {e}"}, status_code=404)
+
+    @app.exception_handler(ValueError)
+    async def _bad(_: Request, e: ValueError):
+        return JSONResponse({"detail": str(e)}, status_code=400)
+
+    # ---- status & settings ----------------------------------------------
+    @app.get("/api/health", dependencies=[api])
+    def health():
+        s = lib.settings()
+        return {"version": __version__, "device": device.describe(s.get("device", "auto")),
+                "models": models_status(s), "data_dir": lib.root}
+
+    @app.get("/api/settings", dependencies=[api])
+    def get_settings():
+        return lib.settings()
+
+    @app.put("/api/settings", dependencies=[api])
+    def put_settings(patch: dict):
+        return lib.update_settings(patch)
+
+    # ---- import ----------------------------------------------------------
+    def _register(path: str, original_name: str) -> dict:
+        ext = os.path.splitext(original_name)[1].lower()
+        if ext not in audio_io.INPUT_EXTENSIONS:
+            raise ValueError(f"{ext or 'This file type'} is not supported.")
+        info = audio_io.probe(path)
+        if info.duration <= 0.5:
+            raise ValueError("This file is too short.")
+        # analyse up to 4 minutes from the start, which is plenty for tempo and key
+        y = audio_io.decode(path, sr=analysis.AN_SR, mono=True, max_seconds=240)[0]
+        result = analysis.analyse(y)
+        bpm = result["bpm"]
+        item = {
+            "id": uuid.uuid4().hex[:10], "path": path, "file": original_name,
+            "name": os.path.splitext(original_name)[0], "info": info.to_dict(),
+            "bpm": None if bpm is None else round(float(bpm)), "key": result["key"],
+            "thumbnail": analysis.peaks(audio_io.decode(path, sr=8000, mono=True)[0], 120),
+        }
+        imports[item["id"]] = item
+        return {k: v for k, v in item.items() if k != "path"}
+
+    @app.post("/api/import/upload", dependencies=[api])
+    def import_upload(file: UploadFile = File(...)):
+        name = os.path.basename(file.filename or "audio")
+        dest = os.path.join(lib.incoming_dir, uuid.uuid4().hex[:8] + "_" + name)
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(file.file, out, 1024 * 1024)
+        try:
+            return _register(dest, name)
+        except Exception:
+            os.remove(dest)
+            raise
+
+    @app.post("/api/import/path", dependencies=[api])
+    def import_path(body: PathIn):
+        if not os.path.isfile(body.path):
+            raise ValueError("File not found.")
+        return _register(body.path, os.path.basename(body.path))
+
+    # ---- jobs ------------------------------------------------------------
+    @app.post("/api/jobs", dependencies=[api])
+    def start_job(body: JobIn):
+        item = imports.pop(body.import_id)
+        name = (body.name or item["name"]).strip() or item["name"]
+        project = lib.new_project(name, item["path"], item["info"], {"bpm": item["bpm"], "key": item["key"]}, item["file"])
+        if item["path"].startswith(lib.incoming_dir):
+            os.remove(item["path"])
+        project["thumbnail"] = item["thumbnail"]
+        lib.save(project)
+        src = lib.source_path(project["id"])
+        return jobs.submit(project["id"], name, src, item["info"]["duration"]).to_dict()
+
+    @app.get("/api/jobs", dependencies=[api])
+    def list_jobs():
+        return jobs.list()
+
+    @app.delete("/api/jobs/{job_id}", dependencies=[api])
+    def cancel_job(job_id: str):
+        return jobs.cancel(job_id).to_dict()
+
+    # ---- projects (history) ---------------------------------------------
+    @app.get("/api/projects", dependencies=[api])
+    def list_projects(q: str = ""):
+        return lib.list(q)
+
+    @app.get("/api/projects/{pid}", dependencies=[api])
+    def get_project(pid: str):
+        return lib.get(pid)
+
+    @app.get("/api/projects/{pid}/peaks", dependencies=[api])
+    def get_peaks(pid: str):
+        return FileResponse(lib.path(pid, "peaks.json"), media_type="application/json")
+
+    @app.get("/api/projects/{pid}/audio/{stem}", dependencies=[api])
+    def get_audio(pid: str, stem: str):
+        p = lib.path(pid, "preview", f"{os.path.basename(stem)}.wav")
+        if not os.path.exists(p):
+            raise KeyError(stem)
+        return FileResponse(p, media_type="audio/wav")
+
+    @app.patch("/api/projects/{pid}", dependencies=[api])
+    def rename_project(pid: str, body: RenameIn):
+        return lib.rename(pid, body.name)
+
+    @app.delete("/api/projects/{pid}", dependencies=[api])
+    def delete_project(pid: str):
+        for j in jobs.jobs.values():
+            if j.project_id == pid and j.state not in ("done", "error", "cancelled"):
+                jobs.cancel(j.id)
+        lib.delete(pid)
+        return {"ok": True}
+
+    # ---- export ----------------------------------------------------------
+    @app.post("/api/projects/{pid}/export", dependencies=[api])
+    def export(pid: str, body: ExportIn):
+        if not body.items:
+            raise ValueError("Pick at least one stem.")
+        if body.mode not in ("folder", "zip"):
+            raise ValueError("mode must be folder or zip")
+        return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest)
+
+    @app.get("/api/file", dependencies=[api])
+    def get_file(path: str):
+        """Serve an exported file (used when the app runs in a normal browser for testing)."""
+        real = os.path.realpath(path)
+        roots = [os.path.realpath(lib.settings()["output_dir"]), os.path.realpath(lib.cache_dir)]
+        if not any(real.startswith(r + os.sep) for r in roots) or not os.path.isfile(real):
+            raise HTTPException(403, "not an export")
+        return FileResponse(real, filename=os.path.basename(real))
+
+    @app.post("/api/reveal", dependencies=[api])
+    def reveal(body: RevealIn):
+        p = body.path if os.path.isdir(body.path) else os.path.dirname(body.path)
+        if not os.path.isdir(p):
+            raise ValueError("Folder not found.")
+        if sys.platform == "win32":
+            os.startfile(p)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", p])
+        else:
+            subprocess.Popen(["xdg-open", p])
+        return {"ok": True}
+
+    # ---- storage ---------------------------------------------------------
+    @app.get("/api/storage", dependencies=[api])
+    def storage():
+        return lib.storage()
+
+    @app.post("/api/storage/clear-cache", dependencies=[api])
+    def clear_cache():
+        pending = {i["path"] for i in imports.values()}
+        lib.clear_cache(keep=pending)
+        return lib.storage()
+
+    @app.post("/api/storage/keep-stems-only", dependencies=[api])
+    def keep_stems_only():
+        if any(j.state in ("queued", "decoding", "separating", "saving") for j in jobs.jobs.values()):
+            raise ValueError("Wait for the current split to finish first.")
+        imports.clear()
+        lib.keep_stems_only()
+        return lib.storage()
+
+    app.state.lib = lib
+    app.state.jobs = jobs
+    return app
+
+
+def watch_parent():
+    """Exit when the app window closes (our stdin is the app's pipe)."""
+    def run():
+        try:
+            while sys.stdin.read(1024):
+                pass
+        except Exception:
+            pass
+        os._exit(0)
+
+    threading.Thread(target=run, daemon=True).start()

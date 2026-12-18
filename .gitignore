@@ -1,0 +1,11 @@
+node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/
+app/tsconfig.tsbuildinfo
+build/**
+!build/*/
+!build/*/.gitkeep
+.venv/
+__pycache__/
+*.pyc

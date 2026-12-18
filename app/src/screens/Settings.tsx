@@ -1,0 +1,143 @@
+import { useApp } from "../App";
+import { isTauri, pickFolder, type Settings } from "../api";
+import { FormatPicker } from "../components/ExportDialogs";
+
+export default function SettingsView() {
+  const { t, lang, setLang, settings, updateSettings, health } = useApp();
+  if (!settings) return null;
+  const s = settings;
+  const save = (patch: Partial<Settings>) => updateSettings(patch);
+
+  return (
+    <div className="page">
+      <h1>{t.settingsTitle}</h1>
+      <div className="settings" style={{ marginTop: 16 }}>
+        <section className="card">
+          <div className="field">
+            <span className="muted">{t.language}</span>
+            <div className="chips">
+              <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>
+                English
+              </button>
+              <button className={lang === "zh" ? "on" : ""} onClick={() => setLang("zh")} style={{ fontFamily: "Noto Sans SC" }}>
+                中文
+              </button>
+            </div>
+          </div>
+          <div className="field">
+            <span className="muted">{t.theme}</span>
+            <div className="chips">
+              <button className={s.theme === "dark" ? "on" : ""} onClick={() => save({ theme: "dark" })}>
+                {t.themeDark}
+              </button>
+              <button className={s.theme === "light" ? "on" : ""} onClick={() => save({ theme: "light" })}>
+                {t.themeLight}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>{t.defaultFormat}</h2>
+          <FormatPicker value={s.export} onChange={(f) => save({ export: f })} t={t} />
+          <div className="field">
+            <span className="muted">{t.outputFolder}</span>
+            <div className="row">
+              <span className="filename" style={{ flex: 1 }}>
+                {s.output_dir}
+              </span>
+              {isTauri && (
+                <button
+                  onClick={async () => {
+                    const d = await pickFolder();
+                    if (d) save({ output_dir: d });
+                  }}
+                >
+                  {t.choose}
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="field">
+            <span className="muted">{t.processing}</span>
+            <div className="chips">
+              {(["auto", "gpu", "cpu"] as const).map((d) => (
+                <button key={d} className={s.device === d ? "on" : ""} onClick={() => save({ device: d })}>
+                  {d === "auto" ? t.procAuto : d === "gpu" ? t.procGpu : t.procCpu}
+                </button>
+              ))}
+            </div>
+          </div>
+          {health && (
+            <div className="field">
+              <span />
+              <span className="muted">
+                {t.runningOn}: <b>{health.device.label}</b>
+              </span>
+            </div>
+          )}
+          <div className="field">
+            <span className="muted">{t.modelQuality}</span>
+            <select value={s.model} onChange={(e) => save({ model: e.target.value as Settings["model"] })}>
+              <option value="auto">{t.modelAuto}</option>
+              <option value="htdemucs" disabled={!health?.models.htdemucs}>
+                {t.modelDemucs}
+                {!health?.models.htdemucs ? ` (${t.notInstalled})` : ""}
+              </option>
+              <option value="mdx" disabled={!health?.models.mdx}>
+                {t.modelMdx}
+                {!health?.models.mdx ? ` (${t.notInstalled})` : ""}
+              </option>
+            </select>
+          </div>
+          <div className="field">
+            <span className="muted">{t.modelsFolder}</span>
+            <div className="row">
+              <span className="filename" style={{ flex: 1 }}>
+                {health?.models.dir}
+              </span>
+              {isTauri && (
+                <button
+                  onClick={async () => {
+                    const d = await pickFolder();
+                    if (d) save({ models_dir: d });
+                  }}
+                >
+                  {t.choose}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="field">
+            <span className="muted">{t.updateCheck}</span>
+            <label className="row">
+              <input type="checkbox" checked={false} disabled />
+              <span className="muted" style={{ fontSize: 12 }}>
+                {t.updateCheckNote}
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>{t.about}</h2>
+          <div className="row" style={{ gap: 14 }}>
+            <img src="/logo.svg" width={48} alt="" />
+            <div>
+              <div style={{ fontWeight: 600 }}>
+                <span style={{ fontFamily: "Noto Sans SC" }}>小音</span> Little Sound
+              </div>
+              <div className="muted">{t.by === "by Pinganrufeng Studios" ? t.by : `${t.by} · by Pinganrufeng Studios`}</div>
+              <div className="muted" style={{ fontSize: 12 }}>
+                {t.version} {health?.version} · {t.offlineNote}
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

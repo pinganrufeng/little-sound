@@ -1,0 +1,177 @@
+"""Reading and writing audio with FFmpeg (bundled with the app, never downloaded)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+
+import numpy as np
+
+SR = 44100
+INPUT_EXTENSIONS = {
+    ".mp3", ".wav", ".flac", ".aif", ".aiff", ".aac", ".m4a", ".ogg", ".oga", ".opus",
+    ".wma", ".alac", ".caf", ".mp4", ".mov", ".mkv", ".webm",
+}
+
+_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+
+
+def _tool(name: str) -> str:
+    """FFmpeg next to the engine (installed build), then LITTLESOUND_FFMPEG_DIR, then PATH."""
+    exe = name + (".exe" if sys.platform == "win32" else "")
+    here = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+    for d in (os.environ.get("LITTLESOUND_FFMPEG_DIR"), here, os.path.join(here, "ffmpeg")):
+        if d and os.path.exists(os.path.join(d, exe)):
+            return os.path.join(d, exe)
+    found = shutil.which(name)
+    if not found:
+        raise RuntimeError(f"{name} was not found. It ships with the installer; reinstall 小音 Little Sound.")
+    return found
+
+
+def _run(args: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(args, capture_output=True, creationflags=_NO_WINDOW, **kw)
+
+
+@dataclass
+class AudioInfo:
+    duration: float
+    sample_rate: int
+    bit_depth: int | None
+    channels: int
+    codec: str
+    container: str
+    has_video: bool
+
+    def to_dict(self) -> dict:
+        return self.__dict__.copy()
+
+
+def probe(path: str) -> AudioInfo:
+    r = _run([_tool("ffprobe"), "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path])
+    if r.returncode != 0:
+        raise ValueError("This file could not be read as audio.")
+    data = json.loads(r.stdout or b"{}")
+    streams = data.get("streams", [])
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if audio is None:
+        raise ValueError("This file has no audio track.")
+    bits = audio.get("bits_per_raw_sample") or audio.get("bits_per_sample") or 0
+    bits = int(bits) or {"s16": 16, "s16p": 16, "s32": 32, "s32p": 32, "flt": 32, "fltp": 32, "dbl": 64}.get(
+        audio.get("sample_fmt", ""), 0
+    )
+    lossy = audio.get("codec_name") in {"mp3", "aac", "vorbis", "opus", "wmav2", "wmav1", "wmapro"}
+    duration = float(audio.get("duration") or data.get("format", {}).get("duration") or 0)
+    return AudioInfo(
+        duration=duration,
+        sample_rate=int(audio.get("sample_rate", 0)),
+        bit_depth=None if lossy or not bits else bits,
+        channels=int(audio.get("channels", 2)),
+        codec=audio.get("codec_name", "?"),
+        container=data.get("format", {}).get("format_name", "?"),
+        has_video=any(s.get("codec_type") == "video" and s.get("disposition", {}).get("attached_pic") != 1 for s in streams),
+    )
+
+
+def decode(path: str, sr: int = SR, mono: bool = False, max_seconds: float | None = None, offset: float = 0) -> np.ndarray:
+    """Decode the first audio track to float32 [channels, N]."""
+    ch = 1 if mono else 2
+    args = [_tool("ffmpeg"), "-v", "error", "-nostdin"]
+    if offset:
+        args += ["-ss", str(offset)]
+    args += ["-i", path, "-map", "0:a:0", "-vn"]
+    if max_seconds:
+        args += ["-t", str(max_seconds)]
+    args += ["-ac", str(ch), "-ar", str(sr), "-f", "f32le", "-"]
+    r = _run(args)
+    if r.returncode != 0:
+        raise ValueError("Could not decode audio: " + r.stderr.decode(errors="ignore")[-300:])
+    x = np.frombuffer(r.stdout, dtype=np.float32)
+    return x.reshape(-1, ch).T.copy()
+
+
+def write_wav_float(path: str, audio: np.ndarray, sr: int = SR) -> None:
+    import soundfile as sf
+
+    sf.write(path, audio.T, sr, subtype="FLOAT")
+
+
+def write_wav_preview(path: str, audio: np.ndarray, sr: int = SR) -> None:
+    import soundfile as sf
+
+    sf.write(path, np.clip(audio, -1, 1).T, sr, subtype="PCM_16")
+
+
+# ---------- export -----------------------------------------------------------
+
+FORMATS = {
+    "wav": {"ext": "wav", "bits": [16, 24, 32]},
+    "aiff": {"ext": "aiff", "bits": [16, 24, 32]},
+    "flac": {"ext": "flac", "bits": [16, 24]},
+    "mp3": {"ext": "mp3", "bitrates": [128, 192, 320]},
+    "aac": {"ext": "m4a", "bitrates": [128, 192, 256, 320]},
+    "ogg": {"ext": "ogg", "bitrates": [128, 192, 320]},
+}
+SAMPLE_RATES = [44100, 48000, 96000]
+
+
+@dataclass
+class ExportFormat:
+    format: str = "wav"
+    bit_depth: int = 24
+    bitrate: int = 320
+    sample_rate: int = 44100
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ExportFormat":
+        f = cls(**{k: d[k] for k in ("format", "bit_depth", "bitrate", "sample_rate") if k in d})
+        if f.format not in FORMATS:
+            raise ValueError(f"Unknown format {f.format}")
+        if f.sample_rate not in SAMPLE_RATES:
+            raise ValueError(f"Unsupported sample rate {f.sample_rate}")
+        return f
+
+    @property
+    def ext(self) -> str:
+        return FORMATS[self.format]["ext"]
+
+    def ffmpeg_args(self) -> list[str]:
+        f, b = self.format, self.bit_depth
+        if f == "wav":
+            codec = {16: "pcm_s16le", 24: "pcm_s24le", 32: "pcm_f32le"}[b]
+            return ["-c:a", codec]
+        if f == "aiff":
+            codec = {16: "pcm_s16be", 24: "pcm_s24be", 32: "pcm_f32be"}[b]
+            return ["-c:a", codec, "-write_id3v2", "0"]
+        if f == "flac":
+            return ["-c:a", "flac", "-sample_fmt", "s16" if b == 16 else "s32", "-bits_per_raw_sample", str(b)]
+        if f == "mp3":
+            return ["-c:a", "libmp3lame", "-b:a", f"{self.bitrate}k"]
+        if f == "aac":
+            return ["-c:a", "aac", "-b:a", f"{min(self.bitrate, 320)}k"]
+        if f == "ogg":
+            return ["-c:a", "libvorbis", "-b:a", f"{self.bitrate}k"]
+        raise ValueError(f)
+
+
+def export(src_float_wav: str, dest: str, fmt: ExportFormat) -> None:
+    """Convert a 32-bit float stem to the chosen format. Same start and length as the source."""
+    filters = []
+    if fmt.sample_rate != SR:
+        filters.append(f"aresample={fmt.sample_rate}:resampler=soxr:precision=28")
+    if fmt.format in ("wav", "aiff", "flac") and fmt.bit_depth == 16:
+        filters.append("aresample=dither_method=triangular_hp")
+    args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", src_float_wav]
+    if filters:
+        args += ["-af", ",".join(filters)]
+    args += ["-ar", str(fmt.sample_rate), "-map_metadata", "-1"] + fmt.ffmpeg_args() + [dest]
+    r = _run(args)
+    if r.returncode != 0 and "soxr" in " ".join(args):
+        # FFmpeg builds without soxr: fall back to the built-in resampler
+        args = [a.replace(":resampler=soxr:precision=28", "") for a in args]
+        r = _run(args)
+    if r.returncode != 0:
+        raise RuntimeError("Export failed: " + r.stderr.decode(errors="ignore")[-300:])

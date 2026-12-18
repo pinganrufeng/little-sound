@@ -1,0 +1,244 @@
+import { useEffect, useRef, useState } from "react";
+import { useApp } from "../App";
+import { api, isSupported, isTauri, onNativeDrop, pickFiles, type ImportItem, type Job } from "../api";
+import Waveform from "../components/Waveform";
+import { formatEta, formatTime, type Strings } from "../i18n";
+
+const ACTIVE = ["queued", "decoding", "separating", "saving"];
+
+export default function Home() {
+  const { t, lang, jobs, refreshJobs, go, pending, setPending, health } = useApp();
+  const [hover, setHover] = useState(false);
+  const [reading, setReading] = useState<string[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+
+  const addFiles = async (files: (File | string)[]) => {
+    for (const f of files) {
+      const name = typeof f === "string" ? f.split(/[\\/]/).pop()! : f.name;
+      if (!isSupported(name)) {
+        setErrors((e) => [...e, `${name} ${t.unsupported}`]);
+        continue;
+      }
+      setReading((r) => [...r, name]);
+      try {
+        const item = typeof f === "string" ? await api.importPath(f) : await api.importFile(f);
+        setPending((p) => [...p, item]);
+      } catch (e) {
+        setErrors((er) => [...er, `${name}: ${(e as Error).message}`]);
+      } finally {
+        setReading((r) => r.filter((x) => x !== name));
+      }
+    }
+  };
+
+  useEffect(() => {
+    let off = () => {};
+    onNativeDrop((paths) => addFiles(paths), setHover).then((u) => (off = u));
+    return () => off();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const start = async (item: ImportItem) => {
+    await api.startJob(item.id, item.name);
+    setPending((p) => p.filter((x) => x.id !== item.id));
+    refreshJobs();
+  };
+
+  const browse = async () => {
+    if (isTauri) {
+      const paths = await pickFiles();
+      if (paths?.length) addFiles(paths);
+    } else input.current?.click();
+  };
+
+  const visibleJobs = jobs.filter((j) => j.state !== "cancelled").slice().reverse();
+
+  return (
+    <div className="page">
+      <h1>{t.homeTitle}</h1>
+      <div className="muted">{t.homeSub}</div>
+
+      <div className="workspaces">
+        <button className="ws card active">
+          <span className="title">{t.wsRemix}</span>
+          <span className="muted">{t.wsRemixDesc}</span>
+        </button>
+        <button className="ws card" disabled>
+          <span className="title">{t.wsSample}</span>
+          <span className="muted">{t.wsSampleDesc}</span>
+          <span className="badge">{t.comingSoon}</span>
+        </button>
+        <button className="ws card" disabled>
+          <span className="title">{t.wsReference}</span>
+          <span className="muted">{t.wsReferenceDesc}</span>
+          <span className="badge">{t.comingSoon}</span>
+        </button>
+      </div>
+
+      <div
+        className={`drop ${hover ? "hover" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setHover(true);
+        }}
+        onDragLeave={() => setHover(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setHover(false);
+          addFiles([...e.dataTransfer.files]);
+        }}
+      >
+        <div className="big">{t.dropTitle}</div>
+        <div className="muted" style={{ margin: "4px 0 14px" }}>
+          {t.dropOr}
+        </div>
+        <button className="primary" onClick={browse}>
+          {t.browse}
+        </button>
+        <div className="muted" style={{ marginTop: 14, fontSize: 12 }}>
+          {t.dropFormats}
+        </div>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          accept="audio/*,video/mp4,video/quicktime,video/x-matroska,.mkv,.wma,.alac,.aiff,.aif,.opus"
+          onChange={(e) => {
+            addFiles([...(e.target.files ?? [])]);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      {errors.length > 0 && (
+        <div className="card" style={{ padding: "10px 16px", marginTop: 12 }}>
+          {errors.map((e, i) => (
+            <div key={i} className="error-text">
+              {e}
+            </div>
+          ))}
+          <button className="ghost" style={{ marginTop: 4, padding: 0 }} onClick={() => setErrors([])}>
+            ✕
+          </button>
+        </div>
+      )}
+
+      {(pending.length > 0 || reading.length > 0 || visibleJobs.length > 0) && (
+        <div className="queue">
+          <div className="row">
+            <h2 style={{ margin: 0 }}>{t.queue}</h2>
+            <div className="spacer" />
+            {health && (
+              <span className="muted" style={{ fontSize: 12 }}>
+                {t.runningOn}: {health.device.label}
+              </span>
+            )}
+            {pending.length > 1 && (
+              <button className="primary" onClick={() => pending.forEach(start)}>
+                {t.splitAll}
+              </button>
+            )}
+          </div>
+          {reading.map((n) => (
+            <div key={n} className="qitem card">
+              <div className="muted">♪</div>
+              <div>
+                <b>{n}</b>
+                <div className="muted">{t.reading}</div>
+              </div>
+              <div />
+            </div>
+          ))}
+          {pending.map((item) => (
+            <PendingRow
+              key={item.id}
+              item={item}
+              t={t}
+              onName={(name) => setPending((p) => p.map((x) => (x.id === item.id ? { ...x, name } : x)))}
+              onStart={() => start(item)}
+              onRemove={() => setPending((p) => p.filter((x) => x.id !== item.id))}
+            />
+          ))}
+          {visibleJobs.map((j) => (
+            <JobRow key={j.id} job={j} t={t} lang={lang} onOpen={() => go({ name: "project", id: j.project_id })} onCancel={() => api.cancelJob(j.id).then(refreshJobs)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Facts({ item, t }: { item: ImportItem; t: Strings }) {
+  const i = item.info;
+  return (
+    <div className="facts muted">
+      <span>
+        {t.length} <b>{formatTime(i.duration)}</b>
+      </span>
+      <span>
+        {t.sampleRate} <b>{(i.sample_rate / 1000).toFixed(1)} kHz</b>
+      </span>
+      <span>
+        {t.bitDepth} <b>{i.bit_depth ? `${i.bit_depth}-bit` : `${i.codec.toUpperCase()} (${t.lossy})`}</b>
+      </span>
+      <span title={t.estimate}>
+        {t.bpm} <b>{item.bpm ?? "–"}</b>
+      </span>
+      <span title={t.estimate}>
+        {t.key} <b>{item.key ?? "–"}</b>
+      </span>
+    </div>
+  );
+}
+
+function PendingRow({ item, t, onName, onStart, onRemove }: { item: ImportItem; t: Strings; onName: (n: string) => void; onStart: () => void; onRemove: () => void }) {
+  return (
+    <div className="qitem card">
+      <Waveform peaks={item.thumbnail} color="var(--accent)" className="thumb" />
+      <div className="name">
+        <input type="text" value={item.name} onChange={(e) => onName(e.target.value)} aria-label="Song name" />
+        <Facts item={item} t={t} />
+      </div>
+      <div className="row">
+        <button className="ghost" onClick={onRemove}>
+          {t.remove}
+        </button>
+        <button className="primary" onClick={onStart}>
+          {t.split}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function JobRow({ job, t, lang, onOpen, onCancel }: { job: Job; t: Strings; lang: "en" | "zh"; onOpen: () => void; onCancel: () => void }) {
+  const active = ACTIVE.includes(job.state);
+  const label = { queued: t.waiting, decoding: t.decoding, separating: t.separating, saving: t.saving, done: t.done, error: t.error, cancelled: t.cancelled }[job.state];
+  return (
+    <div className="qitem card" style={{ gridTemplateColumns: "1fr auto" }}>
+      <div>
+        <div className="row">
+          <b>{job.name}</b>
+          <span className={job.state === "error" ? "error-text" : "muted"}>· {label}</span>
+          {active && job.state !== "queued" && <span className="muted">· {Math.round(job.progress * 100)}%</span>}
+          {active && job.eta != null && job.state !== "queued" && <span className="muted">· {formatEta(job.eta, t, lang)}</span>}
+        </div>
+        {active && (
+          <div className="progress">
+            <div style={{ width: `${Math.max(2, job.progress * 100)}%` }} />
+          </div>
+        )}
+        {job.error && <div className="error-text" style={{ fontSize: 12, marginTop: 4 }}>{job.error}</div>}
+      </div>
+      <div className="row">
+        {active && <button onClick={onCancel}>{t.cancel}</button>}
+        {job.state === "done" && (
+          <button className="primary" onClick={onOpen}>
+            {t.open}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

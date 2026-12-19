@@ -1,0 +1,144 @@
+# Changelog · 更新记录
+
+How 小音 Little Sound got here, version by version: what was wrong or wanted, what
+was tried and measured, and what changed. Every version is also a commit on `main`,
+and GitHub Actions builds its Windows installer.
+
+Newest first.
+
+---
+
+## 1.2.0 · 2026-12-19: cleaner instrumental, High quality on 4 GB PCs, metronome and tempo
+
+**Why:** after 1.1.0 the instrumental still had "the whole song" in it, with the
+drums, bass and vocals quietly underneath. Also asked for: High quality on the
+4 GB desktop, and an FL Studio-style metronome and BPM control that changes the
+tempo before export.
+
+**What we found:** the instrumental was computed as *mix − vocals − drums − bass*.
+Because the Fourier transform is linear, that equals
+*other + (vocals error) + (drums error) + (bass error)*: every mistake the other
+three models made ended up in the instrumental.
+
+**What changed**
+- The instrumental now comes from Demucs' own "other" model (htdemucs_ft), run on
+  the mix without vocals. Trade-off: the four stems no longer add back up to
+  exactly the original song.
+- Memory: the transformer attention is exported one head at a time (each matrix
+  220 MB → 27 MB), the weights are stored in side files that ONNX Runtime maps
+  into memory, and weight pre-packing is off. PCs with less than 6 GB of RAM run
+  one model at a time: peak memory is ~1.7 GB instead of ~2.5 GB, with the same
+  output, but Listen now appears later. Automatic now uses High quality on every PC.
+- Metronome button and an FL-style orange BPM display on the song page: drag or
+  scroll to change the tempo, hold Shift for 0.1 BPM steps, double-click to type,
+  ↺ to reset.
+- Tempo changes keep the pitch (FFmpeg `atempo`), for both playback and export.
+  File names carry the new BPM.
+- Better tempo detection: a beat-comb score stops syncopated songs locking onto
+  2/3 of the tempo. "Rather Be" is now read as 121 BPM, where it was 80.7. Songs
+  split before this are measured again, from their drums stem, when opened. The
+  metronome lines up with a first-beat estimate taken from the drums.
+- Build: retries the FFmpeg download, which is briefly missing during the
+  host's daily rebuild.
+
+## 1.1.1 · 2026-12-19: engine start fix
+
+**Why:** on the 4 GB desktop, the first launch showed "The separation engine is
+not running. TypeError: Failed to fetch". Closing and reopening the app fixed it.
+
+**Cause:** the engine announced its port before it was listening. On a slow or busy
+PC (first launch, antivirus scanning the new files), the app's first request
+was refused.
+
+**What changed:** the engine listens before it announces the port. The app keeps
+retrying for a minute. If the engine does stop, the app shows its real error lines
+and a ↻ Try again button that restarts it.
+
+## 1.1.0 · 2026-12-19: High-quality separation chain
+
+**Why:** tested on a dance-and-orchestra song (Clean Bandit, "Rather Be"). The
+stems weren't clean: sounds overlapped between them.
+
+**What we tried:** on the same song, we compared the original models with newer
+ones (Kim Vocal 2, UVR Voc FT, MDX23C, BS-RoFormer, Mel-RoFormer), measuring how
+much each pair of stems shared the same time-frequency cells. The drums model
+(KUIELab, 7.0 dB SDR) shared the most with the instrumental. RoFormer models were
+cleaner for vocals but 6 to 15 times slower on a CPU and up to 870 MB each.
+
+**What changed**
+- New default chain: Kim Vocal 2 takes the vocals out first. Then Meta's
+  htdemucs_ft drums and bass models run on what's left. Published scores: drums
+  7.0 → 10.0 dB, bass 10.4 → 12.0 dB, vocals 9.6 → 10.2 dB.
+- The Demucs models are converted to ONNX at build time
+  (`scripts/export_demucs_onnx.py`), with the STFT done in NumPy, so the app
+  still needs no PyTorch. The build checks the converted models against the
+  originals.
+- Settings: Automatic / High quality / Fast. Fast is the old chain.
+
+## 1.0.4 · 2026-12-19: playback never stops on its own
+
+**Why:** playback stopped when switching to Settings or other screens.
+
+**What changed:** the song page stays alive in the background, and a mini player
+bar (play/pause, position, Open) shows on every other screen. Playback stops only
+when you pause, open another song or delete it.
+
+## 1.0.3 · 2026-12-19: listen while it splits
+
+**Why:** splitting took long enough to put people off. The goal was the same
+quality, but less waiting.
+
+**What changed:** the song is split from the start in blocks of about 11 seconds.
+A ▶ Listen now button appears after the first block, and stems play while the
+rest finishes. Solo, mute, volume and pan work during the split. When the split
+is done, switching to the finished stems keeps your place, your mix and the
+playback. A 4-minute song was playable after ~9 seconds in testing.
+
+## 1.0.2 · 2026-12-19: run on 4 GB PCs
+
+**Why:** on a second PC (i3-10100T, 4 GB RAM) a split took 14 minutes to reach
+30%, then failed with "Unable to allocate 32.0 MiB".
+
+**What we measured:** peak memory was 13.6 GB. ONNX Runtime's memory arena kept
+growing. With the arena off and each model unloaded after use, peak memory fell to
+1.6 GB, for under 10% more time.
+
+**What changed:** the low-memory settings above. Automatic now means an NVIDIA GPU
+if there is one, otherwise the CPU: built-in Intel graphics through DirectML were
+slower than the CPU.
+
+## 1.0.1 · 2026-12-18: CPU fallback and Try again
+
+**Why:** on the laptop's Intel HD graphics, a split crashed with a DirectML "GPU
+will not respond" error. Also asked for: a way to retry a failed split.
+
+**What changed:** if the GPU fails, the split restarts on the CPU automatically,
+and the app remembers to use the CPU from then on. ↻ Try again was added to the
+queue and to History. The FFmpeg build switched to the smaller LGPL shared
+libraries.
+
+(Install note: the first install failed with "error writing to file
+ffmpeg\ffprobe.exe" because drive C: was full. That's not a bug; freeing space
+fixed it.)
+
+## 1.0.0 · 2026-12-18: first version
+
+The Version 1 plan from the original spec:
+- Splash screen: the waveform turns into "Music is sound, woven into delight." /
+  「音乐，是悦耳之声的交织。」, then an English / 中文 choice.
+- Upload with a batch queue. Split into Vocals, Drums, Bass and Instrumental.
+- Stem cards with waveform, solo, mute, volume and pan.
+- Downloads in WAV, AIFF, FLAC, MP3, AAC and OGG. Download all as a folder or a ZIP.
+  File names follow `Song – Stem – BPM – Key`.
+- History and Settings, a purple theme, and English and Chinese throughout.
+- Built with Tauri 2 + React, plus a local Python engine (FastAPI on 127.0.0.1 with
+  a per-launch token) running the KUIELab MDX-Net models through ONNX Runtime.
+- The Windows installer is built by GitHub Actions on every push to `main`.
+
+---
+
+### Still to come (from the original plan)
+
+- **V2:** split stems further (e.g. drums into kick, snare and hats), more BPM
+  and key tools, drag stems into a DAW, Studio mode.
+- **V3:** Sample and Reference workspaces.

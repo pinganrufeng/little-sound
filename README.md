@@ -33,6 +33,11 @@ unzip it and run `Little Sound_x.y.z_x64-setup.exe`. You need about 2 GB free on
 
 <p align="center"><img src="docs/splash-zh.jpg" width="640" alt="Opening animation in Chinese"></p>
 
+## Changelog
+
+Every version, why it was made and what changed: see [CHANGELOG.md](CHANGELOG.md).
+每个版本的来龙去脉都记录在 [CHANGELOG.md](CHANGELOG.md)。
+
 ## Roadmap
 
 1. ✅ **v1**: splash, language switch, upload, main split, stem cards, downloads, history

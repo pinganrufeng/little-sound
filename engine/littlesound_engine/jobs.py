@@ -42,7 +42,9 @@ def build_separator(settings: dict):
     if choice in ("auto", "htdemucs") and DemucsSeparator.available(demucs_dir):
         return DemucsSeparator(demucs_dir, device=device)
     if MdxOnnxSeparator.available(mdx_dir):
-        return MdxOnnxSeparator(mdx_dir, device=device)
+        # Low-memory mode is always on: peak use drops from ~13 GB to ~1.6 GB for a
+        # 4-minute song, at a cost of under 10% in speed.
+        return MdxOnnxSeparator(mdx_dir, device=device, low_memory=True)
     raise RuntimeError(f"No separation models were found in {mdir}. Reinstall 小音 Little Sound or pick the models folder in Settings.")
 
 

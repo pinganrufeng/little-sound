@@ -86,11 +86,14 @@ class MdxOnnxSeparator(Separator):
     name = "mdx-onnx"
     stems = ["vocals", "drums", "bass", "instrumental"]
 
-    def __init__(self, model_dir: str, device: str = "auto", specs=None, batch_size: int = 2):
+    def __init__(self, model_dir: str, device: str = "auto", specs=None, batch_size: int = 2, low_memory: bool = True):
         self.model_dir = model_dir
         self.device = device
         self.specs = specs or DEFAULT_SPECS
-        self.batch_size = batch_size
+        # Low-memory mode: one chunk at a time, no memory arenas, and each model is
+        # unloaded before the next one starts.
+        self.low_memory = low_memory
+        self.batch_size = 1 if low_memory else batch_size
         self._sessions: dict[str, object] = {}
         self.fell_back_to_cpu: str | None = None  # the GPU error, if the GPU failed and the CPU took over
 
@@ -104,6 +107,9 @@ class MdxOnnxSeparator(Separator):
 
             opts = ort.SessionOptions()
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            if self.low_memory:
+                opts.enable_cpu_mem_arena = False
+                opts.enable_mem_pattern = False
             self._sessions[spec.stem] = ort.InferenceSession(
                 os.path.join(self.model_dir, spec.filename), opts, providers=onnx_providers(self.device)
             )
@@ -151,6 +157,8 @@ class MdxOnnxSeparator(Separator):
         out: StemResult = {}
         for spec in self.specs:
             out[spec.stem] = self._run_model(spec, mix, step, is_cancelled)
+            if self.low_memory:
+                self._sessions.pop(spec.stem, None)  # free this model before loading the next
         out["instrumental"] = mix - out["vocals"] - out["drums"] - out["bass"]
         return out
 

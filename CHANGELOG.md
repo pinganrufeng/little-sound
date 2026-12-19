@@ -158,5 +158,6 @@ Added during planning:
 - Home subtitle: replace "Everything runs on this computer. Your music never leaves it." with "Let's cook" (中文: 开整！).
 - About: remove "No account, no uploads."
 - A few colour themes, each with touches of purple.
+- Every delete asks "Are you sure?" first, in a proper dialog with the usual warning ("This can't be undone") and a red Delete button. Today two deletes use a plain system pop-up with no warning, and removing a song from the queue has no question at all.
 
 - **V3:** Sample and Reference workspaces.

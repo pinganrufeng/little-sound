@@ -233,6 +233,11 @@ function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Stri
         {job.error && <div className="error-text" style={{ fontSize: 12, marginTop: 4 }}>{job.error}</div>}
       </div>
       <div className="row">
+        {active && job.blocks_ready > 0 && (
+          <button className="primary" onClick={onOpen}>
+            ▶ {t.listenNow}
+          </button>
+        )}
         {active && <button onClick={onCancel}>{t.cancel}</button>}
         {job.state === "error" && (
           <button className="primary" onClick={onRetry}>

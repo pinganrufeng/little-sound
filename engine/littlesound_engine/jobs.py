@@ -73,6 +73,8 @@ class Job:
         self.started = None
         self.error = None
         self.notice = None
+        self.block_seconds = None  # length of each early-listening block
+        self.blocks_ready = 0
         self.backend = None
         self.cancel_event = threading.Event()
         self._expected = None
@@ -81,7 +83,8 @@ class Job:
         return {
             "id": self.id, "project_id": self.project_id, "name": self.name, "state": self.state,
             "progress": round(self.progress, 4), "eta": None if self.eta is None else round(self.eta),
-            "error": self.error, "notice": self.notice, "backend": self.backend, "duration": self.duration,
+            "error": self.error, "notice": self.notice,
+            "block_seconds": self.block_seconds, "blocks_ready": self.blocks_ready, "backend": self.backend, "duration": self.duration,
         }
 
 
@@ -175,7 +178,22 @@ class JobManager:
             else:
                 job.eta = max(job._expected - elapsed, 1)
 
-        stems = sep.separate(mix, on_progress=on_progress, is_cancelled=job.cancel_event.is_set)
+        import shutil
+
+        live_dir = self.lib.path(job.project_id, "live")
+        shutil.rmtree(live_dir, ignore_errors=True)  # leftovers from a failed attempt
+        os.makedirs(live_dir)
+
+        def on_block(s0: int, s1: int, part: dict):
+            # save each finished block so the app can play the start of the song early
+            idx = job.blocks_ready
+            for name, audio in part.items():
+                audio_io.write_wav_preview(os.path.join(live_dir, f"{name}_{idx}.wav"), audio)
+            if job.block_seconds is None:
+                job.block_seconds = (s1 - s0) / audio_io.SR
+            job.blocks_ready = idx + 1
+
+        stems = sep.separate(mix, on_progress=on_progress, is_cancelled=job.cancel_event.is_set, on_block=on_block)
         sep_time = time.time() - t0
         if getattr(sep, "fell_back_to_cpu", None):
             # remember: this computer's GPU can't run the models, use the CPU from now on
@@ -217,3 +235,4 @@ class JobManager:
         job.progress = 1.0
         job.eta = 0
         job.state = "done"
+        shutil.rmtree(live_dir, ignore_errors=True)

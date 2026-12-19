@@ -185,6 +185,14 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             raise KeyError(stem)
         return FileResponse(p, media_type="audio/wav")
 
+    @app.get("/api/projects/{pid}/live/{stem}/{idx}", dependencies=[api])
+    def get_live_block(pid: str, stem: str, idx: int):
+        """One finished block of a stem, while the rest of the song is still splitting."""
+        p = lib.path(pid, "live", f"{os.path.basename(stem)}_{int(idx)}.wav")
+        if not os.path.exists(p):
+            raise KeyError(f"{stem} block {idx}")
+        return FileResponse(p, media_type="audio/wav")
+
     @app.patch("/api/projects/{pid}", dependencies=[api])
     def rename_project(pid: str, body: RenameIn):
         return lib.rename(pid, body.name)

@@ -52,6 +52,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 }
 
 export const fileUrl = (path: string) => `${base}/api/file?path=${encodeURIComponent(path)}&t=${encodeURIComponent(token)}`;
+export const liveUrl = (pid: string, stem: string, idx: number) => `${base}/api/projects/${pid}/live/${stem}/${idx}?t=${encodeURIComponent(token)}`;
 export const audioUrl = (pid: string, stem: string) => `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}`;
 
 // ---------- types ----------
@@ -84,6 +85,8 @@ export interface Job {
   eta: number | null;
   error: string | null;
   notice: "gpu_fallback" | null;
+  block_seconds: number | null;
+  blocks_ready: number;
   backend: string | null;
   duration: number;
 }

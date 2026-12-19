@@ -12,7 +12,7 @@ from typing import Callable
 
 import numpy as np
 
-from .base import CancelledError, Separator, StemResult
+from .base import CancelledError, OnBlock, Separator, StemResult
 from ..device import onnx_providers
 
 
@@ -90,10 +90,9 @@ class MdxOnnxSeparator(Separator):
         self.model_dir = model_dir
         self.device = device
         self.specs = specs or DEFAULT_SPECS
-        # Low-memory mode: one chunk at a time, no memory arenas, and each model is
-        # unloaded before the next one starts.
+        # Low-memory mode: no ONNX Runtime memory arenas (they grew to many GB).
         self.low_memory = low_memory
-        self.batch_size = 1 if low_memory else batch_size
+        self.batch_size = batch_size  # kept for compatibility; blocks run one at a time
         self._sessions: dict[str, object] = {}
         self.fell_back_to_cpu: str | None = None  # the GPU error, if the GPU failed and the CPU took over
 
@@ -115,23 +114,24 @@ class MdxOnnxSeparator(Separator):
             )
         return self._sessions[spec.stem]
 
-    def _chunks(self, spec, n_samples: int) -> int:
-        st = _Stft(spec.n_fft, spec.hop, spec.dim_f, spec.dim_t)
-        return -(-n_samples // (st.chunk - 2 * (spec.n_fft // 2)))
-
     def separate(
         self,
         mix: np.ndarray,
         on_progress: Callable[[float], None] = lambda f: None,
         is_cancelled: Callable[[], bool] = lambda: False,
+        on_block: OnBlock | None = None,
     ) -> StemResult:
         """mix: float32 [2, N] at 44.1 kHz. Returns {stem: [2, N]}.
+
+        The song is split from the start in blocks of about 11.5 seconds, all stems
+        together, and on_block(start, end, stems) is called after each block, so the
+        beginning can be played while the rest is still being split.
 
         If the GPU fails (old or unsupported graphics chips often do under DirectML),
         the split restarts on the CPU instead of failing.
         """
         try:
-            return self._separate(mix, on_progress, is_cancelled)
+            return self._separate(mix, on_progress, is_cancelled, on_block)
         except CancelledError:
             raise
         except Exception as e:
@@ -141,48 +141,46 @@ class MdxOnnxSeparator(Separator):
             self.device = "cpu"
             self._sessions.clear()
             on_progress(0.0)
-            return self._separate(mix, on_progress, is_cancelled)
+            return self._separate(mix, on_progress, is_cancelled, on_block)
 
     def _uses_gpu(self) -> bool:
         return onnx_providers(self.device)[0] != "CPUExecutionProvider"
 
-    def _separate(self, mix, on_progress, is_cancelled) -> StemResult:
-        total = sum(self._chunks(s, mix.shape[1]) for s in self.specs)
-        done = [0]
+    def block_samples(self) -> int:
+        """Largest block every model covers with one inference run."""
+        return min(_Stft(sp.n_fft, sp.hop, sp.dim_f, sp.dim_t).chunk - 2 * (sp.n_fft // 2) for sp in self.specs)
 
-        def step(k: int):
-            done[0] += k
-            on_progress(done[0] / total)
-
-        out: StemResult = {}
-        for spec in self.specs:
-            out[spec.stem] = self._run_model(spec, mix, step, is_cancelled)
-            if self.low_memory:
-                self._sessions.pop(spec.stem, None)  # free this model before loading the next
+    def _separate(self, mix, on_progress, is_cancelled, on_block) -> StemResult:
+        n = mix.shape[1]
+        block = self.block_samples()
+        nblocks = -(-n // block)
+        stfts = {sp.stem: _Stft(sp.n_fft, sp.hop, sp.dim_f, sp.dim_t) for sp in self.specs}
+        out: StemResult = {sp.stem: np.zeros((2, n), dtype=np.float32) for sp in self.specs}
+        for b in range(nblocks):
+            s0, s1 = b * block, min(n, (b + 1) * block)
+            for sp in self.specs:
+                if is_cancelled():
+                    raise CancelledError()
+                st = stfts[sp.stem]
+                trim = sp.n_fft // 2
+                # the model sees `trim` samples of real audio either side of the block
+                seg = _window(mix, s0 - trim, st.chunk)
+                spec_out = self._session(sp).run(None, {"input": st.forward(seg[None])})[0]
+                out[sp.stem][:, s0:s1] = st.inverse(spec_out)[0, :, trim : trim + (s1 - s0)] * sp.compensate
+            on_progress((b + 1) / nblocks)
+            if on_block:
+                part = {k: v[:, s0:s1] for k, v in out.items()}
+                part["instrumental"] = mix[:, s0:s1] - part["vocals"] - part["drums"] - part["bass"]
+                on_block(s0, s1, part)
         out["instrumental"] = mix - out["vocals"] - out["drums"] - out["bass"]
         return out
 
-    def _run_model(self, spec, mix, on_progress, is_cancelled) -> np.ndarray:
-        st = _Stft(spec.n_fft, spec.hop, spec.dim_f, spec.dim_t)
-        trim = spec.n_fft // 2
-        gen = st.chunk - 2 * trim
-        n = mix.shape[1]
-        pad_end = gen - n % gen if n % gen else 0
-        mixp = np.concatenate(
-            [np.zeros((2, trim), np.float32), mix, np.zeros((2, pad_end + trim), np.float32)], axis=1
-        )
-        starts = list(range(0, n + pad_end, gen))
-        sess = self._session(spec)
-        result = np.zeros((2, n + pad_end), dtype=np.float32)
-        for i in range(0, len(starts), self.batch_size):
-            if is_cancelled():
-                raise CancelledError()
-            group = starts[i : i + self.batch_size]
-            batch = np.stack([mixp[:, s : s + st.chunk] for s in group])
-            spec_in = st.forward(batch)
-            spec_out = sess.run(None, {"input": spec_in})[0]
-            wav = st.inverse(spec_out)[:, :, trim:-trim]
-            for k, s in enumerate(group):
-                result[:, s : s + gen] = wav[k]
-            on_progress(len(group))
-        return result[:, :n] * spec.compensate
+
+def _window(x: np.ndarray, start: int, length: int) -> np.ndarray:
+    """x[:, start:start+length], with zeros where it runs past either end."""
+    n = x.shape[1]
+    out = np.zeros((x.shape[0], length), dtype=np.float32)
+    a, b = max(start, 0), min(start + length, n)
+    if b > a:
+        out[:, a - start : b - start] = x[:, a:b]
+    return out

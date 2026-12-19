@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
-import { api, audioUrl, type Project } from "../api";
+import { api, audioUrl, liveUrl, type Project } from "../api";
+
+const STEMS = ["vocals", "drums", "bass", "instrumental"];
 import { Mixer, type StemState } from "../audio/Mixer";
 import Waveform from "../components/Waveform";
 import { DownloadAllDialog, DownloadDialog } from "../components/ExportDialogs";
 import { formatTime } from "../i18n";
 
 export default function ProjectView({ id }: { id: string }) {
-  const { t, go } = useApp();
+  const { t, go, jobs } = useApp();
   const [project, setProject] = useState<Project | null>(null);
   const [peaks, setPeaks] = useState<Record<string, number[]>>({});
   const [loaded, setLoaded] = useState(false);
@@ -19,11 +21,29 @@ export default function ProjectView({ id }: { id: string }) {
   const [download, setDownload] = useState<string | null>(null);
   const [downloadAll, setDownloadAll] = useState(false);
   const mixer = useRef<Mixer | null>(null);
+  // listen while it splits
+  const [version, setVersion] = useState(0); // bumps to reload once the split finishes
+  const [waiting, setWaiting] = useState(false);
+  const [ready, setReady] = useState(0);
+  const blocksLoaded = useRef(0);
+  // what to keep when switching from the live split to the finished one
+  const carry = useRef<{ pos: number; playing: boolean; states: Record<string, StemState> } | null>(null);
+  const live = project?.status === "processing";
+  const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled");
+  const jobDone = job?.state === "done";
 
   useEffect(() => {
     const m = new Mixer();
     mixer.current = m;
-    m.onEnded = () => setPlaying(false);
+    blocksLoaded.current = 0;
+    setLoaded(false);
+    setPlaying(false);
+    setWaiting(false);
+    m.onEnded = () => {
+      setPlaying(false);
+      // during a live split, the end of what's ready is not the end of the song
+      if (mixer.current === m && m.duration < (project?.info.duration ?? 0) - 0.5) setWaiting(true);
+    };
     (async () => {
       try {
         const p = await api.project(id);
@@ -31,6 +51,15 @@ export default function ProjectView({ id }: { id: string }) {
         if (p.status !== "done") return;
         setPeaks(await api.peaks(id));
         await Promise.all(p.stems.map((s) => m.load(s.id, audioUrl(id, s.id))));
+        const c = carry.current;
+        carry.current = null;
+        if (c) {
+          for (const [sid, st] of Object.entries(c.states)) if (m.ids.includes(sid)) m.set(sid, st);
+          if (c.playing) {
+            await m.play(c.pos);
+            setPlaying(true);
+          } else m.seek(Math.min(c.pos, m.duration));
+        }
         setStates(Object.fromEntries(m.ids.map((s) => [s, m.state(s)])));
         setLoaded(true);
       } catch (e) {
@@ -38,13 +67,46 @@ export default function ProjectView({ id }: { id: string }) {
       }
     })();
     return () => m.dispose();
-  }, [id]);
+  }, [id, version]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // load each new block of a split that is still running
+  useEffect(() => {
+    const m = mixer.current;
+    if (!m || !live || !job || !job.block_seconds) return;
+    const target = job.blocks_ready;
+    (async () => {
+      while (blocksLoaded.current < target && mixer.current === m) {
+        const idx = blocksLoaded.current;
+        blocksLoaded.current = idx + 1;
+        const start = idx * job.block_seconds!;
+        try {
+          await Promise.all(STEMS.map((s) => m.addSegment(s, liveUrl(id, s, idx), start)));
+        } catch {
+          blocksLoaded.current = idx; // the split may have just finished; try again next poll
+          return;
+        }
+        if (idx === 0) {
+          setStates(Object.fromEntries(m.ids.map((s) => [s, m.state(s)])));
+          setLoaded(true);
+        }
+        setReady(m.readyUntil());
+      }
+      if (waiting && m.readyUntil() > m.position() + 0.5) {
+        setWaiting(false);
+        await m.play();
+        setPlaying(true);
+      }
+    })();
+  }, [live, job?.blocks_ready, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // playhead
   useEffect(() => {
     let raf = 0;
     const tick = () => {
-      if (mixer.current) setPos(mixer.current.position());
+      if (mixer.current) {
+        mixer.current.tick();
+        setPos(mixer.current.position());
+      }
       raf = requestAnimationFrame(tick);
     };
     if (playing) raf = requestAnimationFrame(tick);
@@ -70,6 +132,7 @@ export default function ProjectView({ id }: { id: string }) {
       m.pause();
       setPlaying(false);
     } else {
+      setWaiting(false);
       await m.play();
       setPlaying(true);
     }
@@ -83,13 +146,13 @@ export default function ProjectView({ id }: { id: string }) {
 
   const seek = (f: number) => {
     const m = mixer.current!;
-    m.seek(f * m.duration);
+    m.seek(Math.min(f * (live ? project!.info.duration : m.duration), m.readyUntil() - 0.05));
     setPos(m.position());
   };
 
   if (err) return <div className="page error-text">{err}</div>;
   if (!project) return <div className="page muted">…</div>;
-  const duration = mixer.current?.duration || project.info.duration;
+  const duration = live ? project.info.duration : mixer.current?.duration || project.info.duration;
 
   return (
     <div className="page">
@@ -114,7 +177,35 @@ export default function ProjectView({ id }: { id: string }) {
         </span>
       </div>
 
-      {project.status !== "done" ? (
+      {live && (
+        <div className="card row" style={{ padding: "12px 16px", marginTop: 16 }}>
+          {jobDone ? (
+            <>
+              <span>✓ {t.done}</span>
+              <div className="spacer" />
+              <button
+                className="primary"
+                onClick={() => {
+                  const m = mixer.current;
+                  if (m) carry.current = { pos: m.position(), playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+                  setVersion((v) => v + 1);
+                }}
+              >
+                {t.openFinished}
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="muted">
+                {t.listenWhile} · {job ? Math.round(job.progress * 100) : 0}%
+                {waiting && ` · ${t.waitingMore}`}
+              </span>
+              <div className="spacer" />
+            </>
+          )}
+        </div>
+      )}
+      {project.status === "error" || (live && !loaded) ? (
         <div className="card" style={{ padding: 18, marginTop: 16 }}>
           {project.status === "error" ? <span className="error-text">{project.error}</span> : <span className="muted">{t.separating}…</span>}
         </div>
@@ -136,13 +227,13 @@ export default function ProjectView({ id }: { id: string }) {
             </span>
             {!loaded && <span className="muted">{t.reading}</span>}
             <div className="spacer" />
-            <button className="primary" onClick={() => setDownloadAll(true)}>
+            <button className="primary" disabled={live} onClick={() => setDownloadAll(true)}>
               ⬇ {t.downloadAll}
             </button>
           </div>
 
           <div className="stems">
-            {project.stems.map(({ id: stem }) => {
+            {(live ? STEMS.map((id) => ({ id })) : project.stems).map(({ id: stem }) => {
               const st = states[stem] ?? { volume: 1, pan: 0, solo: false, mute: false };
               const audible = loaded ? mixer.current!.audible(stem) : true;
               const z = zoom[stem] ?? 1;
@@ -167,7 +258,7 @@ export default function ProjectView({ id }: { id: string }) {
                       <button className="icon" title={t.splitFurtherSoon} disabled>
                         ⑂
                       </button>
-                      <button className="icon" onClick={() => setDownload(stem)} title={t.download} aria-label={t.download}>
+                      <button className="icon" disabled={live} onClick={() => setDownload(stem)} title={t.download} aria-label={t.download}>
                         ⬇
                       </button>
                     </div>
@@ -179,7 +270,17 @@ export default function ProjectView({ id }: { id: string }) {
                     </div>
                   </div>
                   <div className="wave-wrap">
+                    {live ? (
+                      <div className="wave live-bar" onClick={(e) => {
+                        const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+                        seek((e.clientX - r.left) / r.width);
+                      }}>
+                        <div className="ready" style={{ width: `${(ready / duration) * 100}%`, background: `var(--c-${stem})` }} />
+                        <div className="head" style={{ left: `${(pos / duration) * 100}%` }} />
+                      </div>
+                    ) : (
                     <Waveform className="wave" peaks={peaks[stem] ?? []} color={`var(--c-${stem})`} position={duration ? pos / duration : 0} view={view} onSeek={seek} dim={!audible} />
+                    )}
                     <div className="wave-tools">
                       <button className="icon" title={t.zoomOut} onClick={() => setZoom((x) => ({ ...x, [stem]: Math.max(1, z / 2) }))} disabled={z <= 1}>
                         −

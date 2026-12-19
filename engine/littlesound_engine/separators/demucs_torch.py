@@ -66,6 +66,7 @@ class DemucsSeparator(Separator):
         mix: np.ndarray,
         on_progress: Callable[[float], None] = lambda f: None,
         is_cancelled: Callable[[], bool] = lambda: False,
+        on_block=None,  # htdemucs works on the whole song; no early listening
     ) -> StemResult:
         import torch
         from demucs.apply import apply_model

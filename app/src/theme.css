@@ -667,3 +667,24 @@ h2 {
   height: 48px;
   width: 100%;
 }
+
+.live-bar {
+  position: relative;
+  overflow: hidden;
+}
+.live-bar .ready {
+  position: absolute;
+  left: 0;
+  top: 42%;
+  height: 16%;
+  border-radius: 999px;
+  opacity: 0.75;
+  transition: width 0.4s ease;
+}
+.live-bar .head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fff;
+}

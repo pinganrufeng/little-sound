@@ -155,7 +155,7 @@ Added during planning:
 - Smaller installer and auto-update.
 
 顾平安's details:
-- Home subtitle: replace "Everything runs on this computer. Your music never leaves it." with "Let's cook".
+- Home subtitle: replace "Everything runs on this computer. Your music never leaves it." with "Let's cook" (中文: 开整！).
 - About: remove "No account, no uploads."
 - A few colour themes, each with touches of purple.
 

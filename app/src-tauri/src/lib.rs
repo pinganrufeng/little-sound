@@ -22,6 +22,16 @@ struct Engine {
     info: Mutex<Option<EngineInfo>>,
     child: Mutex<Option<Child>>,
     error: Mutex<Option<String>>,
+    /// last lines the engine wrote to stderr, shown if it stops
+    log: std::sync::Arc<Mutex<Vec<String>>>,
+    /// bumps on every start, so a stopped engine's reader can't touch the new one's state
+    generation: std::sync::atomic::AtomicU64,
+}
+
+fn log_tail(engine: &Engine) -> String {
+    let log = engine.log.lock().unwrap();
+    let start = log.len().saturating_sub(12);
+    log[start..].join("\n")
 }
 
 #[tauri::command]
@@ -62,19 +72,39 @@ fn start_engine(app: &tauri::AppHandle) {
     cmd.arg("--watch-parent")
         .stdin(Stdio::piped()) // the engine exits when this pipe closes
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    use std::sync::atomic::Ordering;
+    let gen = engine.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    *engine.info.lock().unwrap() = None;
+    *engine.error.lock().unwrap() = None;
+    engine.log.lock().unwrap().clear();
     match cmd.spawn() {
         Ok(mut child) => {
             let stdout = child.stdout.take().expect("engine stdout");
+            if let Some(stderr) = child.stderr.take() {
+                let log = engine.log.clone();
+                std::thread::spawn(move || {
+                    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                        let mut l = log.lock().unwrap();
+                        l.push(line);
+                        if l.len() > 200 {
+                            l.remove(0);
+                        }
+                    }
+                });
+            }
             *engine.child.lock().unwrap() = Some(child);
             let handle = app.clone();
             std::thread::spawn(move || {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    if handle.state::<Engine>().generation.load(Ordering::SeqCst) != gen {
+                        return;
+                    }
                     if let Some(json) = line.strip_prefix("LITTLESOUND_READY ") {
                         match serde_json::from_str::<EngineInfo>(json) {
                             Ok(info) => *handle.state::<Engine>().info.lock().unwrap() = Some(info),
@@ -83,16 +113,27 @@ fn start_engine(app: &tauri::AppHandle) {
                     }
                 }
                 // stdout closed: the engine has stopped
+                std::thread::sleep(std::time::Duration::from_millis(300)); // let stderr finish
                 let st = handle.state::<Engine>();
-                if st.info.lock().unwrap().is_none() {
-                    *st.error.lock().unwrap() = Some("The separation engine stopped while starting.".into());
+                if st.generation.load(Ordering::SeqCst) != gen {
+                    return; // replaced by a restart
                 }
+                let tail = log_tail(&st);
+                let what = if st.info.lock().unwrap().is_none() { "stopped while starting" } else { "stopped" };
+                *st.error.lock().unwrap() = Some(format!("The separation engine {what}.\n{tail}"));
             });
         }
         Err(e) => {
             *engine.error.lock().unwrap() = Some(format!("Could not start the separation engine: {e}"));
         }
     }
+}
+
+/// Stop the engine if it is still there and start a fresh one (the "Try again" button).
+#[tauri::command]
+fn restart_engine(app: tauri::AppHandle) {
+    stop_engine(&app);
+    start_engine(&app);
 }
 
 fn stop_engine(app: &tauri::AppHandle) {
@@ -108,7 +149,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Engine::default())
-        .invoke_handler(tauri::generate_handler![engine_info])
+        .invoke_handler(tauri::generate_handler![engine_info, restart_engine])
         .setup(|app| {
             start_engine(app.handle());
             Ok(())

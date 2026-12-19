@@ -1,6 +1,6 @@
 [package]
 name = "little-sound"
-version = "1.1.0"
+version = "1.1.1"
 description = "小音 Little Sound, an offline AI stem separator by Pinganrufeng Studios"
 authors = ["Pinganrufeng Studios"]
 edition = "2021"

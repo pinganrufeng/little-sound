@@ -10,6 +10,13 @@ export interface EngineInfo {
   token: string;
 }
 
+/** Ask the desktop app to start a fresh engine (after it stopped or never came up). */
+export async function restartEngine(): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("restart_engine");
+}
+
 export async function connect(): Promise<void> {
   if (isTauri) {
     const { invoke } = await import("@tauri-apps/api/core");

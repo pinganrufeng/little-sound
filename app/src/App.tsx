@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, connect, type Health, type ImportItem, type Job, type Settings } from "./api";
+import { api, connect, restartEngine, type Health, type ImportItem, type Job, type Settings } from "./api";
 import { formatTime, strings, type Lang, type Strings } from "./i18n";
 import Splash from "./screens/Splash";
 import Home from "./screens/Home";
@@ -59,10 +59,22 @@ export default function App() {
   const player = useRef<PlayerControls | null>(null);
   const remembered = useRef<Lang | null>(localStorage.getItem(LANG_KEY) as Lang | null);
 
-  useEffect(() => {
+  const start = useCallback(() => {
+    setFailed(null);
     connect()
       .then(async () => {
-        const [s, h] = await Promise.all([api.settings(), api.health()]);
+        // A slow or busy PC can take a while to answer the first time: keep trying
+        // for a minute before saying something is wrong.
+        let s: Settings | undefined, h: Health | undefined;
+        for (let i = 0; ; i++) {
+          try {
+            [s, h] = await Promise.all([api.settings(), api.health()]);
+            break;
+          } catch (e) {
+            if (i >= 120) throw e;
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        }
         setSettings(s);
         setHealth(h);
         if (s.language) {
@@ -72,8 +84,9 @@ export default function App() {
         document.documentElement.dataset.theme = s.theme;
         setReady(true);
       })
-      .catch((e) => setFailed(String(e)));
+      .catch((e) => setFailed(e instanceof Error ? e.message : String(e)));
   }, []);
+  useEffect(start, [start]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -137,7 +150,17 @@ export default function App() {
           {failed ? (
             <div className="page card" style={{ padding: 24 }}>
               <h2>{t.engineMissing}</h2>
-              <div className="muted">{failed}</div>
+              <pre className="muted" style={{ whiteSpace: "pre-wrap", fontSize: 12, maxHeight: 260, overflow: "auto" }}>{failed}</pre>
+              <button
+                className="primary"
+                onClick={async () => {
+                  setFailed(null);
+                  await restartEngine().catch(() => {});
+                  start();
+                }}
+              >
+                ↻ {t.retry}
+              </button>
             </div>
           ) : !ready ? (
             <div className="page muted">{t.engineStarting}</div>

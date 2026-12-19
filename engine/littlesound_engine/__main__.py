@@ -25,6 +25,10 @@ def main():
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", a.port))
     port = sock.getsockname()[1]
+    # Listen before announcing the port: the app connects as soon as it reads the
+    # line below, and a slow PC may not have the server loop running yet. Until it
+    # is, connections wait in the queue instead of being refused.
+    sock.listen(128)
     app = create_app(token, a.data_dir)
     if a.watch_parent:
         watch_parent()

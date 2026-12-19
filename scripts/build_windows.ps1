@@ -29,7 +29,12 @@ if (-not ((Test-Path build\models\demucs\htdemucs_ft_drums.onnx) -and (Test-Path
 Write-Host "3/5  FFmpeg (LGPL, shared DLLs: much smaller than two static .exe files)" -ForegroundColor Magenta
 if (-not (Test-Path build\ffmpeg\ffmpeg.exe)) {
   $zip = "$env:TEMP\ffmpeg-lgpl.zip"
-  Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip" -OutFile $zip
+  # BtbN rebuilds its "latest" release daily, so the file is briefly missing now and then: retry
+  $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip"
+  for ($i = 1; $i -le 6; $i++) {
+    try { Invoke-WebRequest $url -OutFile $zip; break }
+    catch { if ($i -eq 6) { throw }; Write-Host "FFmpeg download failed ($($_.Exception.Message)), retrying in 60 s"; Start-Sleep 60 }
+  }
   $tmp = "$env:TEMP\ffmpeg-lgpl"
   if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
   Expand-Archive $zip $tmp

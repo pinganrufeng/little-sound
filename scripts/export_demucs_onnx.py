@@ -1,9 +1,9 @@
-"""Export the htdemucs_ft drums and bass models to ONNX, for the build machine.
+"""Export the htdemucs_ft drums, bass and other models to ONNX, for the build machine.
 
     python scripts/export_demucs_onnx.py --weights DIR --out build/models/demucs
 
 DIR holds the htdemucs_ft weights (f7e0c4bc-ba3fe64a.th for drums,
-d12395a8-e57c48e6.th for bass), fetched by fetch_models.py --hq. Needs torch,
+d12395a8-e57c48e6.th for bass, 92cfc3b6-ef3bcb9c.th for other), fetched by fetch_models.py --hq. Needs torch,
 demucs and onnx; the app itself needs none of them. The STFT and its inverse
 stay outside the graph (see engine/littlesound_engine/separators/demucs_onnx.py).
 --random exports untrained models with the same shape, to test the export.
@@ -17,7 +17,41 @@ from torch import nn
 
 SEGMENT = 343980
 BINS, FRAMES = 2048, 336
-MODELS = {"drums": ("f7e0c4bc-ba3fe64a.th", 0), "bass": ("d12395a8-e57c48e6.th", 1)}
+MODELS = {"drums": ("f7e0c4bc-ba3fe64a.th", 0), "bass": ("d12395a8-e57c48e6.th", 1), "other": ("92cfc3b6-ef3bcb9c.th", 2)}
+
+
+class ChunkedMHA(nn.MultiheadAttention):
+    """Same maths as nn.MultiheadAttention (batch_first), one head at a time.
+
+    Exported as one big batch, the attention matrices of the 2688-token frequency
+    branch take 220 MB each and several are alive at once, which a 4 GB PC can't
+    spare. Head by head, each is 27 MB and is freed before the next.
+    """
+
+    def forward(self, query, key, value, key_padding_mask=None, need_weights=False, attn_mask=None, average_attn_weights=True, is_causal=False):
+        assert attn_mask is None and key_padding_mask is None and self.batch_first and self._qkv_same_embed_dim
+        E, h = self.embed_dim, self.num_heads
+        d = E // h
+        W, b = self.in_proj_weight, self.in_proj_bias
+        q = torch.nn.functional.linear(query, W[:E], b[:E])
+        k = torch.nn.functional.linear(key, W[E : 2 * E], b[E : 2 * E])
+        v = torch.nn.functional.linear(value, W[2 * E :], b[2 * E :])
+        scale = d**-0.5
+        outs = []
+        for i in range(h):
+            qi, ki, vi = q[..., i * d : (i + 1) * d], k[..., i * d : (i + 1) * d], v[..., i * d : (i + 1) * d]
+            a = torch.softmax(torch.matmul(qi * scale, ki.transpose(-1, -2)), dim=-1)
+            outs.append(torch.matmul(a, vi))
+        return self.out_proj(torch.cat(outs, dim=-1)), None
+
+
+def chunk_attention(model: nn.Module) -> int:
+    n = 0
+    for mod in model.modules():
+        if type(mod) is nn.MultiheadAttention:
+            mod.__class__ = ChunkedMHA
+            n += 1
+    return n
 
 
 class Core(nn.Module):
@@ -97,7 +131,7 @@ def load(weights_dir: str, filename: str, random: bool):
     from demucs.htdemucs import HTDemucs
 
     if random:
-        return HTDemucs(sources=["drums", "bass", "other", "vocals"], segment=7.8).eval()
+        return HTDemucs(sources=["drums", "bass", "other", "vocals"], segment=7.8, bottom_channels=512).eval()
     from demucs.states import load_model
 
     pkg = torch.load(os.path.join(weights_dir, filename), map_location="cpu", weights_only=False)
@@ -119,6 +153,7 @@ def main():
         assert m.sources[source] == stem, (m.sources, stem)
         assert m.cac and m.nfft == 4096 and m.hop_length == 1024, "unexpected model layout"
         assert int(float(m.segment) * 44100) == SEGMENT, m.segment
+        print(f"{stem}: attention layers done head by head: {chunk_attention(m)}")
         core = Core(m, source).eval()
         mix = torch.zeros(1, 2, SEGMENT)
         mag = torch.zeros(1, 4, BINS, FRAMES)
@@ -128,7 +163,16 @@ def main():
                 core, (mix, mag), dest, input_names=["mix", "spec"], output_names=["spec_out", "wave_out"],
                 opset_version=17, dynamo=False,
             )
-        print("exported", dest, os.path.getsize(dest) // 1_000_000, "MB")
+        # weights in a side file, which ONNX Runtime maps instead of copying
+        import onnx
+
+        model = onnx.load(dest)
+        data = os.path.basename(dest) + ".data"
+        if os.path.exists(os.path.join(a.out, data)):
+            os.remove(os.path.join(a.out, data))
+        onnx.save_model(model, dest, save_as_external_data=True, all_tensors_to_one_file=True, location=data, size_threshold=1024)
+        del model
+        print("exported", dest, (os.path.getsize(dest) + os.path.getsize(os.path.join(a.out, data))) // 1_000_000, "MB")
         check(m, source, dest)
 
 
@@ -140,6 +184,9 @@ def check(m, source: int, path: str):
     from littlesound_engine.separators.demucs_onnx import DemucsOnnx
 
     x = (np.random.default_rng(0).standard_normal((2, SEGMENT)) * 0.1).astype(np.float32)
+    for mod in m.modules():  # compare against Demucs' own attention, not the head-by-head copy
+        if type(mod) is ChunkedMHA:
+            mod.__class__ = nn.MultiheadAttention
     with torch.no_grad():
         ref = m(torch.from_numpy(x)[None])[0, source].numpy()
     got = DemucsOnnx(path, "cpu").segment(x, 0, SEGMENT)

@@ -2,12 +2,14 @@
 per-launch token, so web pages in a browser cannot talk to it."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -42,6 +44,11 @@ class ExportIn(BaseModel):
     mode: str = "folder"  # folder | zip
     lang: str = "en"
     dest: str | None = None
+    bpm: float | None = None  # export at this tempo (pitch kept)
+
+
+class TempoIn(BaseModel):
+    bpm: float
 
 
 class RevealIn(BaseModel):
@@ -102,7 +109,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         item = {
             "id": uuid.uuid4().hex[:10], "path": path, "file": original_name,
             "name": os.path.splitext(original_name)[0], "info": info.to_dict(),
-            "bpm": None if bpm is None else round(float(bpm)), "key": result["key"],
+            "bpm": None if bpm is None else round(float(bpm)), "key": result["key"], "bpm_version": analysis.BPM_VERSION,
             "thumbnail": analysis.peaks(audio_io.decode(path, sr=8000, mono=True)[0], 120),
         }
         imports[item["id"]] = item
@@ -131,7 +138,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     def start_job(body: JobIn):
         item = imports.pop(body.import_id)
         name = (body.name or item["name"]).strip() or item["name"]
-        project = lib.new_project(name, item["path"], item["info"], {"bpm": item["bpm"], "key": item["key"]}, item["file"])
+        project = lib.new_project(name, item["path"], item["info"], {"bpm": item["bpm"], "key": item["key"], "bpm_version": item.get("bpm_version", 1)}, item["file"])
         if item["path"].startswith(lib.incoming_dir):
             os.remove(item["path"])
         project["thumbnail"] = item["thumbnail"]
@@ -179,11 +186,65 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         return FileResponse(lib.path(pid, "peaks.json"), media_type="application/json")
 
     @app.get("/api/projects/{pid}/audio/{stem}", dependencies=[api])
-    def get_audio(pid: str, stem: str):
-        p = lib.path(pid, "preview", f"{os.path.basename(stem)}.wav")
+    def get_audio(pid: str, stem: str, bpm: float | None = None):
+        folder = "preview"
+        if bpm is not None:
+            # a tempo-changed copy made by POST /tempo
+            meta = lib.path(pid, "tempo", "tempo.json")
+            if not os.path.exists(meta) or abs(json.load(open(meta))["bpm"] - bpm) > 1e-6:
+                raise KeyError(f"{stem} at {bpm} BPM")
+            folder = "tempo"
+        p = lib.path(pid, folder, f"{os.path.basename(stem)}.wav")
         if not os.path.exists(p):
             raise KeyError(stem)
         return FileResponse(p, media_type="audio/wav")
+
+    tempo_lock = threading.Lock()
+
+    @app.post("/api/projects/{pid}/tempo", dependencies=[api])
+    def set_tempo(pid: str, body: TempoIn):
+        """Make tempo-changed copies of every stem for playback (pitch kept)."""
+        project = lib.get(pid)
+        if not project.get("bpm"):
+            raise ValueError("This song has no detected tempo to change from.")
+        if not 20 <= body.bpm <= 400:
+            raise ValueError("Tempo must be between 20 and 400 BPM.")
+        ratio = body.bpm / float(project["bpm"])
+        with tempo_lock:
+            folder = lib.path(pid, "tempo")
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(folder)
+            stems = [s["id"] for s in project.get("stems", [])]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda st: audio_io.stretch(lib.path(pid, "preview", f"{st}.wav"), os.path.join(folder, f"{st}.wav"), ratio), stems))
+            with open(os.path.join(folder, "tempo.json"), "w") as f:
+                json.dump({"bpm": body.bpm, "ratio": ratio}, f)
+        return {"bpm": body.bpm, "ratio": ratio}
+
+    @app.get("/api/projects/{pid}/grid", dependencies=[api])
+    def get_grid(pid: str):
+        """Tempo and first-beat time, to line the metronome up with the song."""
+        project = lib.get(pid)
+        bpm = project.get("bpm")
+        if not bpm:
+            return {"bpm": None, "offset": 0.0}
+        if project.get("beat_offset") is None or project.get("bpm_version", 1) < analysis.BPM_VERSION:
+            src = lib.path(pid, "preview", "drums.wav")
+            if not os.path.exists(src):
+                src = lib.source_path(pid)
+            y = audio_io.decode(src, sr=analysis.AN_SR, mono=True)[0] if src else None
+            if y is not None and len(y):
+                if project.get("bpm_version", 1) < analysis.BPM_VERSION:
+                    # songs split before the better tempo estimate: measure again
+                    bpm = analysis.estimate_bpm(y) or bpm
+                    project["bpm"] = bpm
+                project["beat_offset"] = analysis.beat_offset(y, float(bpm))
+            else:
+                project["beat_offset"] = 0.0
+            project["bpm_version"] = analysis.BPM_VERSION
+            lib.save(project)
+            shutil.rmtree(lib.path(pid, "tempo"), ignore_errors=True)
+        return {"bpm": bpm, "offset": project["beat_offset"]}
 
     @app.get("/api/projects/{pid}/live/{stem}/{idx}", dependencies=[api])
     def get_live_block(pid: str, stem: str, idx: int):
@@ -212,7 +273,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             raise ValueError("Pick at least one stem.")
         if body.mode not in ("folder", "zip"):
             raise ValueError("mode must be folder or zip")
-        return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest)
+        return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm)
 
     @app.get("/api/file", dependencies=[api])
     def get_file(path: str):

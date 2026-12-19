@@ -23,9 +23,9 @@ MDX = {
 }
 HQ_VOCALS = {"Kim_Vocal_2.onnx": "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b"}
 DEMUCS = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/"
-# htdemucs_ft: one fine-tuned model per stem; we use drums and bass. Demucs names
+# htdemucs_ft: one fine-tuned model per stem; we use drums, bass and other. Demucs names
 # each file after the start of its SHA-256.
-HTDEMUCS_FT = {"f7e0c4bc-ba3fe64a.th": "ba3fe64a", "d12395a8-e57c48e6.th": "e57c48e6"}
+HTDEMUCS_FT = {"f7e0c4bc-ba3fe64a.th": "ba3fe64a", "d12395a8-e57c48e6.th": "e57c48e6", "92cfc3b6-ef3bcb9c.th": "ef3bcb9c"}
 HTDEMUCS = {"955717e8-8726d21a.th": "8726d21a", "htdemucs.yaml": None}
 
 

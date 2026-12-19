@@ -17,7 +17,7 @@ if ($Studio) { & .venv\Scripts\pip install -r engine\requirements-studio.txt tor
 
 Write-Host "2/5  Models (downloaded once, then bundled)" -ForegroundColor Magenta
 if ($Studio) { & .venv\Scripts\python scripts\fetch_models.py --hq --studio } else { & .venv\Scripts\python scripts\fetch_models.py --hq }
-if (-not ((Test-Path build\models\demucs\htdemucs_ft_drums.onnx) -and (Test-Path build\models\demucs\htdemucs_ft_bass.onnx))) {
+if (-not ((Test-Path build\models\demucs\htdemucs_ft_drums.onnx) -and (Test-Path build\models\demucs\htdemucs_ft_bass.onnx) -and (Test-Path build\models\demucs\htdemucs_ft_other.onnx.data))) {
   # PyTorch is only needed to convert the Demucs models; it stays out of the app.
   if (-not (Test-Path .venv-export)) { python -m venv .venv-export }
   & .venv-export\Scripts\pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu

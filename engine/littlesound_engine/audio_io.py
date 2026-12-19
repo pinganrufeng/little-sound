@@ -157,9 +157,36 @@ class ExportFormat:
         raise ValueError(f)
 
 
-def export(src_float_wav: str, dest: str, fmt: ExportFormat) -> None:
-    """Convert a 32-bit float stem to the chosen format. Same start and length as the source."""
-    filters = []
+def tempo_filters(ratio: float) -> list[str]:
+    """FFmpeg filters that change the speed by `ratio` (>1 faster) and keep the pitch."""
+    if abs(ratio - 1) < 1e-4:
+        return []
+    out = []
+    while ratio > 2.0:
+        out.append("atempo=2.0")
+        ratio /= 2.0
+    while ratio < 0.5:
+        out.append("atempo=0.5")
+        ratio /= 0.5
+    out.append(f"atempo={ratio:.6f}")
+    return out
+
+
+def stretch(src: str, dest: str, ratio: float, pcm16: bool = True) -> None:
+    """A tempo-changed copy of a WAV (for playback in the app)."""
+    args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", src, "-af", ",".join(tempo_filters(ratio) or ["anull"]),
+            "-c:a", "pcm_s16le" if pcm16 else "pcm_f32le", dest]
+    r = _run(args)
+    if r.returncode != 0:
+        raise RuntimeError("Tempo change failed: " + r.stderr.decode(errors="ignore")[-300:])
+
+
+def export(src_float_wav: str, dest: str, fmt: ExportFormat, tempo_ratio: float = 1.0) -> None:
+    """Convert a 32-bit float stem to the chosen format, at a new tempo if asked.
+
+    Same start as the source; the length changes with the tempo.
+    """
+    filters = tempo_filters(tempo_ratio)
     if fmt.sample_rate != SR:
         filters.append(f"aresample={fmt.sample_rate}:resampler=soxr:precision=28")
     if fmt.format in ("wav", "aiff", "flac") and fmt.bit_depth == 16:

@@ -44,12 +44,11 @@ def build_separator(settings: dict):
     mdx_dir = os.path.join(mdir, "mdx")
     # Low-memory mode is always on: peak use drops from ~13 GB to ~1.6 GB for a
     # 4-minute song, at a cost of under 10% in speed.
-    # "auto" picks the high-quality chain when the computer has room for it (it peaks
-    # near 2.2 GB); with less RAM it falls back to the fast chain (~1.6 GB) unless
-    # "hq" is chosen in Settings.
-    roomy = (total_ram_bytes() or 0) >= 6 * 2**30
-    if (choice == "hq" or (choice == "auto" and roomy)) and HqSeparator.available(mdx_dir, hq_dir):
-        return HqSeparator(mdx_dir, hq_dir, device=device, low_memory=True)
+    # PCs with less than 6 GB of RAM run the high-quality chain one model at a
+    # time (peak ~1.6 GB instead of ~2.6 GB); it is slower to give the first sound.
+    low_ram = (total_ram_bytes() or 8 * 2**30) < 6 * 2**30
+    if choice in ("auto", "hq") and HqSeparator.available(mdx_dir, hq_dir):
+        return HqSeparator(mdx_dir, hq_dir, device=device, low_memory=True, low_ram=low_ram)
     if choice in ("auto", "htdemucs") and DemucsSeparator.available(demucs_dir):
         return DemucsSeparator(demucs_dir, device=device)
     if MdxOnnxSeparator.available(mdx_dir):
@@ -194,6 +193,7 @@ class JobManager:
         live_dir = self.lib.path(job.project_id, "live")
         shutil.rmtree(live_dir, ignore_errors=True)  # leftovers from a failed attempt
         os.makedirs(live_dir)
+        shutil.rmtree(self.lib.path(job.project_id, "tempo"), ignore_errors=True)  # tempo copies of old stems
 
         def on_block(s0: int, s1: int, part: dict):
             # save each finished block so the app can play the start of the song early

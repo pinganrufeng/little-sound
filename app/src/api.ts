@@ -60,7 +60,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const fileUrl = (path: string) => `${base}/api/file?path=${encodeURIComponent(path)}&t=${encodeURIComponent(token)}`;
 export const liveUrl = (pid: string, stem: string, idx: number) => `${base}/api/projects/${pid}/live/${stem}/${idx}?t=${encodeURIComponent(token)}`;
-export const audioUrl = (pid: string, stem: string) => `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}`;
+export const audioUrl = (pid: string, stem: string, bpm?: number) =>
+  `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}${bpm ? `&bpm=${bpm}` : ""}`;
 
 // ---------- types ----------
 export interface AudioInfo {
@@ -168,8 +169,10 @@ export const api = {
   peaks: (id: string) => req<Record<string, number[]>>("GET", `/api/projects/${id}/peaks`),
   rename: (id: string, name: string) => req<Project>("PATCH", `/api/projects/${id}`, { name }),
   deleteProject: (id: string) => req<{ ok: boolean }>("DELETE", `/api/projects/${id}`),
-  export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string) =>
-    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang }),
+  export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string, bpm?: number) =>
+    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang, bpm: bpm ?? null }),
+  grid: (id: string) => req<{ bpm: number | null; offset: number }>("GET", `/api/projects/${id}/grid`),
+  setTempo: (id: string, bpm: number) => req<{ bpm: number; ratio: number }>("POST", `/api/projects/${id}/tempo`, { bpm }),
   reveal: (path: string) => req<{ ok: boolean }>("POST", "/api/reveal", { path }),
   storage: () => req<Storage>("GET", "/api/storage"),
   clearCache: () => req<Storage>("POST", "/api/storage/clear-cache"),

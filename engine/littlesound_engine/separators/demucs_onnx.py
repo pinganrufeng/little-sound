@@ -1,7 +1,7 @@
 """Hybrid Transformer Demucs (htdemucs_ft) drums and bass models through ONNX Runtime.
 
-The fine-tuned htdemucs_ft bag has one model per stem. We use the drums and bass
-models only, exported to ONNX by scripts/export_demucs_onnx.py so the app needs
+The fine-tuned htdemucs_ft bag has one model per stem. We use the drums, bass
+and other models, exported to ONNX by scripts/export_demucs_onnx.py so the app needs
 no PyTorch. The spectrogram and its inverse are done here in NumPy, because
 ONNX has no inverse STFT; the network itself is the exported part.
 
@@ -26,7 +26,7 @@ SR = 44100
 SEGMENT = 343980  # 7.8 s, the length the models were trained on
 NFFT = 4096
 HOP = 1024
-FILES = {"drums": "htdemucs_ft_drums.onnx", "bass": "htdemucs_ft_bass.onnx"}
+FILES = {"drums": "htdemucs_ft_drums.onnx", "bass": "htdemucs_ft_bass.onnx", "other": "htdemucs_ft_other.onnx"}
 
 _WINDOW = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(NFFT) / NFFT)).astype(np.float32)  # periodic Hann
 
@@ -97,6 +97,9 @@ class DemucsOnnx:
         if low_memory:
             opts.enable_cpu_mem_arena = False
             opts.enable_mem_pattern = False
+        # Pre-packed weights are a second copy of the model in memory, for no
+        # measurable speed-up here.
+        opts.add_session_config_entry("session.disable_prepacking", "1")
         self.session = ort.InferenceSession(path, opts, providers=onnx_providers(device))
 
     def segment(self, signal: np.ndarray, start: int, length: int) -> np.ndarray:

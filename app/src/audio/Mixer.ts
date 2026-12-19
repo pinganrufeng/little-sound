@@ -31,11 +31,86 @@ export class Mixer {
   playing = false;
   duration = 0;
   onEnded: (() => void) | null = null;
+  // metronome: clicks on a beat grid (song seconds), independent of the stems
+  private metro = { on: false, bpm: 120, offset: 0, volume: 0.8 };
+  private nextBeat: number | null = null;
+  private metroTimer: number | null = null;
+  private metroGain: GainNode;
+  private clicks: OscillatorNode[] = [];
 
   constructor() {
     this.ctx = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
     this.master = this.ctx.createGain();
     this.master.connect(this.ctx.destination);
+    this.metroGain = this.ctx.createGain();
+    this.metroGain.connect(this.ctx.destination);
+  }
+
+  /** Turn the metronome on or off and set its grid: beats every 60/bpm s from `offset`. */
+  setMetronome(on: boolean, bpm: number, offset: number) {
+    this.metro = { ...this.metro, on, bpm, offset };
+    this.nextBeat = null;
+    this.updateMetroTimer();
+  }
+
+  private updateMetroTimer() {
+    const want = this.playing && this.metro.on && this.metro.bpm > 0;
+    if (want && this.metroTimer === null) this.metroTimer = window.setInterval(() => this.metroTick(), 25);
+    if (!want && this.metroTimer !== null) {
+      window.clearInterval(this.metroTimer);
+      this.metroTimer = null;
+    }
+  }
+
+  /** Schedule the clicks due in the next 150 ms (a look-ahead scheduler). */
+  private metroTick() {
+    if (!this.playing || !this.metro.on) return;
+    const period = 60 / this.metro.bpm;
+    const pos = this.position();
+    if (this.nextBeat === null) this.nextBeat = Math.ceil((pos - this.metro.offset) / period - 1e-6);
+    for (;;) {
+      const beatTime = this.metro.offset + this.nextBeat * period;
+      if (beatTime > pos + 0.15 || beatTime > this.duration) break;
+      if (beatTime >= pos - 0.02) this.click(this.startedAt + (beatTime - this.offset), ((this.nextBeat % 4) + 4) % 4 === 0);
+      this.nextBeat++;
+    }
+  }
+
+  private click(at: number, accent: boolean) {
+    const t = Math.max(at, this.ctx.currentTime);
+    const osc = this.ctx.createOscillator();
+    const env = this.ctx.createGain();
+    osc.frequency.value = accent ? 1760 : 1320;
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(this.metro.volume * (accent ? 1 : 0.6), t + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    osc.connect(env).connect(this.metroGain);
+    osc.start(t);
+    osc.stop(t + 0.06);
+    this.clicks.push(osc);
+    osc.onended = () => (this.clicks = this.clicks.filter((c) => c !== osc));
+  }
+
+  /** Replace every stem's audio at once (e.g. a tempo-changed copy) and carry on from `pos`. */
+  async swap(urls: Record<string, string>, pos: number): Promise<void> {
+    const buffers = await Promise.all(
+      Object.entries(urls).map(async ([id, url]) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`could not load ${id}`);
+        return [id, await this.ctx.decodeAudioData(await res.arrayBuffer())] as const;
+      }),
+    );
+    const wasPlaying = this.playing;
+    this.stopSources();
+    this.duration = 0;
+    for (const [id, buffer] of buffers) {
+      const ch = this.channel(id);
+      ch.segments = [{ start: 0, buffer, source: null }];
+      this.duration = Math.max(this.duration, buffer.duration);
+    }
+    this.nextBeat = null;
+    if (wasPlaying) await this.play(Math.min(pos, this.duration - 0.05));
+    else this.offset = Math.max(0, Math.min(pos, this.duration));
   }
 
   private channel(id: string): Channel {
@@ -136,6 +211,8 @@ export class Mixer {
     this.startedAt = this.ctx.currentTime + 0.03;
     this.playing = true;
     for (const ch of this.channels.values()) for (const seg of ch.segments) this.schedule(ch, seg, this.offset);
+    this.nextBeat = null;
+    this.updateMetroTimer();
   }
 
   /** Call regularly: stops at the end of the song. */
@@ -144,6 +221,7 @@ export class Mixer {
       this.playing = false;
       this.offset = this.duration;
       this.stopSources();
+      this.updateMetroTimer();
       this.onEnded?.();
     }
   }
@@ -153,6 +231,7 @@ export class Mixer {
     this.offset = this.position();
     this.playing = false;
     this.stopSources();
+    this.updateMetroTimer();
   }
 
   seek(sec: number) {
@@ -161,6 +240,14 @@ export class Mixer {
   }
 
   private stopSources() {
+    for (const c of this.clicks) {
+      try {
+        c.stop();
+      } catch {
+        /* not started */
+      }
+    }
+    this.clicks = [];
     for (const ch of this.channels.values())
       for (const seg of ch.segments)
         if (seg.source) {
@@ -175,6 +262,8 @@ export class Mixer {
   }
 
   dispose() {
+    this.playing = false;
+    this.updateMetroTimer();
     this.stopSources();
     this.channels.clear();
     this.ctx.close();

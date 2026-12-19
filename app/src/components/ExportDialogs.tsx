@@ -120,7 +120,18 @@ function Saved({ result, t }: { result: { paths: string[]; folder: string }; t: 
   );
 }
 
-export function DownloadDialog({ project, stem, onClose }: { project: Project; stem: string; onClose: () => void }) {
+/** `bpm` is set when the user changed the tempo: the export is stretched to it (pitch kept). */
+function TempoNote({ project, bpm, t }: { project: Project; bpm?: number; t: Strings }) {
+  if (!bpm) return null;
+  return (
+    <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
+      ♩ {t.exportTempo.replace("{new}", fmtBpm(bpm)).replace("{old}", fmtBpm(project.bpm ?? 0))}
+    </div>
+  );
+}
+const fmtBpm = (b: number) => (Number.isInteger(b) ? String(b) : b.toFixed(1));
+
+export function DownloadDialog({ project, stem, onClose, bpm }: { project: Project; stem: string; onClose: () => void; bpm?: number }) {
   const { t, lang, settings } = useApp();
   const [fmt, setFmt] = useState<ExportFormat>(settings!.export);
   const [busy, setBusy] = useState(false);
@@ -130,7 +141,7 @@ export function DownloadDialog({ project, stem, onClose }: { project: Project; s
     setBusy(true);
     setErr(null);
     try {
-      setResult(await api.export(project.id, [{ ...fmt, stem }], "folder", lang));
+      setResult(await api.export(project.id, [{ ...fmt, stem }], "folder", lang, bpm));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -144,8 +155,9 @@ export function DownloadDialog({ project, stem, onClose }: { project: Project; s
           ⬇ {t.download} · {t[stem as "vocals"] ?? stem}
         </h2>
         <FormatPicker value={fmt} onChange={setFmt} t={t} />
+        <TempoNote project={project} bpm={bpm} t={t} />
         <div className="filename" style={{ margin: "12px 0" }}>
-          {fileName(project, stem, fmt, lang)}
+          {fileName(bpm ? { ...project, bpm } : project, stem, fmt, lang)}
         </div>
         {err && <div className="error-text">{err}</div>}
         {result && <Saved result={result} t={t} />}
@@ -162,7 +174,7 @@ export function DownloadDialog({ project, stem, onClose }: { project: Project; s
   );
 }
 
-export function DownloadAllDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+export function DownloadAllDialog({ project, onClose, bpm }: { project: Project; onClose: () => void; bpm?: number }) {
   const { t, lang, settings } = useApp();
   const stems = project.stems.map((s) => s.id);
   const [checked, setChecked] = useState<Set<string>>(new Set(stems));
@@ -187,7 +199,7 @@ export function DownloadAllDialog({ project, onClose }: { project: Project; onCl
     setBusy(true);
     setErr(null);
     try {
-      setResult(await api.export(project.id, items, mode, lang));
+      setResult(await api.export(project.id, items, mode, lang, bpm));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -222,13 +234,14 @@ export function DownloadAllDialog({ project, onClose }: { project: Project; onCl
               <input type="checkbox" checked={checked.has(s)} onChange={() => toggle(s)} />
               <div>
                 <div>{t[s as "vocals"] ?? s}</div>
-                <div className="filename">{fileName(project, s, perStem ? fmts[s] : fmt, lang)}</div>
+                <div className="filename">{fileName(bpm ? { ...project, bpm } : project, s, perStem ? fmts[s] : fmt, lang)}</div>
               </div>
               {perStem && <FormatPicker compact value={fmts[s]} onChange={(f) => setFmts((x) => ({ ...x, [s]: { ...f, sample_rate: x[s].sample_rate } }))} t={t} />}
             </label>
           ))}
         </div>
         {!perStem && <FormatPicker value={fmt} onChange={setFmt} t={t} />}
+        <TempoNote project={project} bpm={bpm} t={t} />
         <div className="field">
           <span className="muted">{t.exportAs}</span>
           <div className="chips">

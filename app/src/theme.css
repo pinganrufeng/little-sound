@@ -726,3 +726,54 @@ h2 {
   font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
+
+/* FL-style tempo display */
+.tempo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 3px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+}
+.tempo.disabled {
+  opacity: 0.45;
+}
+.tempo-lcd {
+  min-width: 70px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #0b0716;
+  color: #ffb547;
+  font: 600 17px/1.1 "JetBrains Mono", "Consolas", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+  text-align: right;
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+  border: 1px solid rgba(255, 181, 71, 0.18);
+  text-shadow: 0 0 8px rgba(255, 181, 71, 0.35);
+}
+input.tempo-lcd {
+  width: 70px;
+  cursor: text;
+  outline: none;
+}
+.tempo-lcd:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.tempo-unit {
+  font-size: 10.5px;
+  letter-spacing: 1px;
+  color: var(--muted);
+  min-width: 24px;
+}
+.tempo-reset {
+  padding: 2px 6px;
+  font-size: 13px;
+}
+[data-theme="light"] .tempo-lcd {
+  background: #1b1230;
+}

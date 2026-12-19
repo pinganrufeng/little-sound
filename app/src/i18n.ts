@@ -106,7 +106,7 @@ const en = {
   procGpu: "Any GPU (often slower on built-in graphics)",
   procCpu: "CPU only",
   modelQuality: "Separation model",
-  modelAuto: "Automatic (high quality if your PC has 6 GB of RAM or more)",
+  modelAuto: "Automatic (best installed)",
   modelDemucs: "Studio: full Demucs (needs the Studio build)",
   modelHq: "High quality: cleanest stems, takes longer",
   modelMdx: "Fast: quicker, more bleed between stems",
@@ -130,6 +130,11 @@ const en = {
   listenWhile: "Listening while it splits",
   waitingMore: "waiting for the next part",
   openFinished: "Open the finished split",
+  metronome: "Metronome",
+  tempo: "Tempo",
+  tempoHelp: "Tempo. Drag up or down or scroll to change it (hold Shift for 0.1 steps). Double-click to type. Changes the speed, not the pitch.",
+  tempoReset: "Back to the song's own tempo",
+  exportTempo: "Exported at {new} BPM (the song is {old} BPM). The pitch stays the same.",
   gpuFallback: "Your graphics chip couldn't run the AI model, so this split ran on the CPU. Little Sound will use the CPU from now on.",
 };
 
@@ -239,7 +244,7 @@ const zh: typeof en = {
   procGpu: "任意显卡（集成显卡上通常更慢）",
   procCpu: "仅 CPU",
   modelQuality: "分离模型",
-  modelAuto: "自动（内存 6 GB 以上时用高音质）",
+  modelAuto: "自动（已安装的最佳模型）",
   modelDemucs: "录音室：完整 Demucs（需要录音室版）",
   modelHq: "高音质：分轨最干净，耗时较长",
   modelMdx: "快速：更快，但分轨之间串音更多",
@@ -263,6 +268,11 @@ const zh: typeof en = {
   listenWhile: "正在边分离边播放",
   waitingMore: "等待下一段",
   openFinished: "打开完整结果",
+  metronome: "节拍器",
+  tempo: "速度",
+  tempoHelp: "速度：上下拖动或滚动鼠标滚轮来调整（按住 Shift 以 0.1 为单位），双击可直接输入。只改速度，不改音高。",
+  tempoReset: "恢复歌曲原速",
+  exportTempo: "按 {new} BPM 导出（原曲 {old} BPM），音高不变。",
   gpuFallback: "你的显卡无法运行这个 AI 模型，所以这次改用 CPU 分离。以后小音会默认使用 CPU。",
 };
 

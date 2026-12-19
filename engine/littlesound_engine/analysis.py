@@ -23,14 +23,21 @@ def _stft_mag(y: np.ndarray, n_fft: int, hop: int) -> np.ndarray:
     return mags
 
 
+BPM_VERSION = 2  # bump when the estimate changes, so older songs get re-measured
+
+
 def estimate_bpm(y: np.ndarray, sr: int = AN_SR) -> float | None:
-    """Spectral-flux onset envelope, autocorrelation, and a tempo prior centred on 115 BPM."""
+    """Spectral-flux onset envelope, then the tempo whose beat comb (1 to 4 beats
+    apart) best matches its autocorrelation, with a mild prior around 115 BPM.
+
+    The comb keeps syncopated songs from locking onto 2/3 or 3/2 of the tempo
+    (version 1 read Clean Bandit's "Rather Be", 121 BPM, as 80.7).
+    """
     if len(y) < sr * 5:
         return None
     mag = np.log1p(100 * _stft_mag(y, 2048, HOP))
     flux = np.maximum(np.diff(mag, axis=0), 0).sum(axis=1)
-    flux = flux - np.convolve(flux, np.ones(16) / 16, mode="same")
-    flux = np.maximum(flux, 0)
+    flux = np.maximum(flux - np.convolve(flux, np.ones(16) / 16, mode="same"), 0)
     if flux.std() == 0:
         return None
     flux = (flux - flux.mean()) / flux.std()
@@ -38,26 +45,42 @@ def estimate_bpm(y: np.ndarray, sr: int = AN_SR) -> float | None:
     n = len(flux)
     f = np.fft.rfft(flux, 2 * n)
     ac = np.fft.irfft(f * np.conj(f))[:n]
-    lags = np.arange(n)
-    bpms = 60 * fps / np.maximum(lags, 1)
-    valid = (bpms >= 60) & (bpms <= 200)
-    prior = np.exp(-0.5 * (np.log2(np.maximum(bpms, 1) / 115) / 0.9) ** 2)
-    score = np.where(valid, ac * prior, -np.inf)
-    # strengthen lags whose double also correlates (metrical structure)
-    double = np.zeros_like(score)
-    double[: n // 2] = ac[np.arange(n // 2) * 2]
-    score = score + 0.5 * np.where(valid, double, 0)
-    best = int(np.argmax(score))
-    if best <= 1:
+    if ac[0] <= 0:
         return None
-    # parabolic interpolation for sub-frame precision
-    if 1 <= best < n - 1:
-        a, b, c = ac[best - 1], ac[best], ac[best + 1]
-        denom = a - 2 * b + c
-        offset = 0.5 * (a - c) / denom if denom else 0
-    else:
-        offset = 0
-    return round(60 * fps / (best + offset), 1)
+    ac = ac / ac[0]
+    bpms = np.arange(60.0, 200.05, 0.1)
+    lags = 60 * fps / bpms
+    comb = np.mean([np.interp(k * lags, np.arange(n), ac, right=0.0) for k in (1, 2, 3, 4)], axis=0)
+    prior = np.exp(-0.5 * (np.log2(bpms / 115) / 0.9) ** 2)
+    score = comb * prior
+    best = int(np.argmax(score))
+    if score[best] <= 0:
+        return None
+    return round(float(bpms[best]), 1)
+
+
+def beat_offset(y: np.ndarray, bpm: float, sr: int = AN_SR) -> float:
+    """Seconds from the start to the first beat of the grid that best fits the onsets.
+
+    Works best on the drums stem. Used to line the metronome up with the song.
+    """
+    mag = np.log1p(100 * _stft_mag(y, 2048, HOP))
+    flux = np.maximum(np.diff(mag, axis=0), 0).sum(axis=1)
+    flux = np.maximum(flux - np.convolve(flux, np.ones(16) / 16, mode="same"), 0)
+    fps = sr / HOP
+    period = 60 * fps / bpm
+    # score each phase (in 1/4-frame steps) by the onset strength on its beats
+    t = np.arange(len(flux))
+    best, best_score = 0.0, -1.0
+    for phase in np.arange(0, period, 0.25):
+        beats = np.round(np.arange(phase, len(flux) - 1, period)).astype(int)
+        score = float(flux[beats].sum())
+        if score > best_score:
+            best, best_score = phase, score
+    # flux[i] compares frames i and i+1; an onset peaks there when it sits in the
+    # middle of frame i+1, which starts at (i+1)*HOP
+    t0 = best / fps + (HOP + 2048 / 2) / sr
+    return round(float(t0 % (60 / bpm)), 4)
 
 
 def estimate_key(y: np.ndarray, sr: int = AN_SR) -> str | None:

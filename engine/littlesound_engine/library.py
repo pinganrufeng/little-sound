@@ -116,6 +116,7 @@ class Library:
             "source_ext": ext,
             "info": info,
             "bpm": analysis.get("bpm"),
+            "bpm_version": analysis.get("bpm_version", 1),
             "key": analysis.get("key"),
             "stems": [],
             "status": "processing",

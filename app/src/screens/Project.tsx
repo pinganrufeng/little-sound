@@ -7,6 +7,9 @@ import { Mixer, type StemState } from "../audio/Mixer";
 import Waveform from "../components/Waveform";
 import { DownloadAllDialog, DownloadDialog } from "../components/ExportDialogs";
 import { formatTime } from "../i18n";
+import TempoBox from "../components/TempoBox";
+
+const METRO_KEY = "littlesound.metronome";
 
 export default function ProjectView({ id, active = true }: { id: string; active?: boolean }) {
   const { t, go, jobs, setNowPlaying, player } = useApp();
@@ -21,6 +24,13 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   const [download, setDownload] = useState<string | null>(null);
   const [downloadAll, setDownloadAll] = useState(false);
   const mixer = useRef<Mixer | null>(null);
+  // tempo: the detected grid, the tempo shown in the box, and the tempo the audio is at now
+  const [grid, setGrid] = useState<{ bpm: number; offset: number } | null>(null);
+  const [tempo, setTempo] = useState(0);
+  const [applied, setApplied] = useState(0);
+  const [stretching, setStretching] = useState(false);
+  const [metroOn, setMetroOn] = useState(() => localStorage.getItem(METRO_KEY) === "1");
+  const tempoSeq = useRef(0);
   // listen while it splits
   const [version, setVersion] = useState(0); // bumps to reload once the split finishes
   const [waiting, setWaiting] = useState(false);
@@ -99,6 +109,53 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     })();
   }, [live, job?.blocks_ready, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // beat grid for the metronome and the tempo box (finished songs only)
+  useEffect(() => {
+    if (!loaded || live) return;
+    let gone = false;
+    api
+      .grid(id)
+      .then((g) => {
+        if (gone || !g.bpm) return;
+        setGrid({ bpm: g.bpm, offset: g.offset });
+        setTempo(g.bpm);
+        setApplied(g.bpm);
+        setProject((p) => (p ? { ...p, bpm: g.bpm } : p)); // older songs get their tempo measured again
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [id, loaded, live]);
+
+  useEffect(() => {
+    const m = mixer.current;
+    if (!m) return;
+    if (!grid || !applied) return m.setMetronome(false, 120, 0);
+    // after a tempo change the audio is stretched, so the grid is too
+    m.setMetronome(metroOn, applied, (grid.offset * grid.bpm) / applied);
+  }, [metroOn, grid, applied, loaded]);
+
+  const commitTempo = async (v: number) => {
+    const m = mixer.current;
+    if (!m || !grid || !project || Math.abs(v - applied) < 1e-6) return;
+    const seq = ++tempoSeq.current;
+    setStretching(true);
+    try {
+      const original = Math.abs(v - grid.bpm) < 1e-6;
+      if (!original) await api.setTempo(id, v);
+      if (seq !== tempoSeq.current) return; // a newer change is on its way
+      const urls = Object.fromEntries(project.stems.map((s) => [s.id, audioUrl(id, s.id, original ? undefined : v)]));
+      await m.swap(urls, (m.position() * applied) / v);
+      setApplied(v);
+      setPos(m.position());
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      if (seq === tempoSeq.current) setStretching(false);
+    }
+  };
+
   // playhead
   useEffect(() => {
     let raf = 0;
@@ -168,6 +225,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
 
   if (err) return <div className="page error-text">{err}</div>;
   if (!project) return <div className="page muted">…</div>;
+  const tempoChanged = !!grid && Math.abs(applied - grid.bpm) > 1e-6;
   const duration = live ? project.info.duration : mixer.current?.duration || project.info.duration;
 
   return (
@@ -243,6 +301,28 @@ export default function ProjectView({ id, active = true }: { id: string; active?
             </span>
             {!loaded && <span className="muted">{t.reading}</span>}
             <div className="spacer" />
+            {grid && (
+              <>
+                <button
+                  className={`icon ${metroOn ? "on" : ""}`}
+                  aria-pressed={metroOn}
+                  title={t.metronome}
+                  aria-label={t.metronome}
+                  onClick={() => {
+                    localStorage.setItem(METRO_KEY, metroOn ? "0" : "1");
+                    setMetroOn(!metroOn);
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+                    <path d="M5.6 1.8h4.8l2.6 12.4H3z" />
+                    <path d="M3.9 10.6h8.2" />
+                    <path d="M8 10.4 11.8 3.6" strokeLinecap="round" />
+                    <circle cx="10.6" cy="5.8" r="1" fill="currentColor" stroke="none" />
+                  </svg>
+                </button>
+                <TempoBox value={tempo} original={grid.bpm} busy={stretching} disabled={live} onChange={setTempo} onCommit={commitTempo} t={t} />
+              </>
+            )}
             <button className="primary" disabled={live} onClick={() => setDownloadAll(true)}>
               ⬇ {t.downloadAll}
             </button>
@@ -315,8 +395,8 @@ export default function ProjectView({ id, active = true }: { id: string; active?
           </div>
         </>
       )}
-      {download && project && <DownloadDialog project={project} stem={download} onClose={() => setDownload(null)} />}
-      {downloadAll && project && <DownloadAllDialog project={project} onClose={() => setDownloadAll(false)} />}
+      {download && project && <DownloadDialog project={project} stem={download} bpm={tempoChanged ? applied : undefined} onClose={() => setDownload(null)} />}
+      {downloadAll && project && <DownloadAllDialog project={project} bpm={tempoChanged ? applied : undefined} onClose={() => setDownloadAll(false)} />}
     </div>
   );
 }

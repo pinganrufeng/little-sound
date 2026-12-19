@@ -688,3 +688,41 @@ h2 {
   width: 2px;
   background: #fff;
 }
+
+/* keeps playing while you move around the app */
+.miniplayer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 22px;
+  border-top: 1px solid var(--border);
+  background: var(--card-strong);
+  backdrop-filter: blur(16px);
+}
+.miniplayer .mp-info {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.miniplayer .mp-info b {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.miniplayer .mp-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  margin-top: 6px;
+  overflow: hidden;
+}
+.miniplayer .mp-bar > div {
+  height: 100%;
+  background: var(--accent, #a78bfa);
+}
+.miniplayer .time {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}

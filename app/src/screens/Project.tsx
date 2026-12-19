@@ -8,8 +8,8 @@ import Waveform from "../components/Waveform";
 import { DownloadAllDialog, DownloadDialog } from "../components/ExportDialogs";
 import { formatTime } from "../i18n";
 
-export default function ProjectView({ id }: { id: string }) {
-  const { t, go, jobs } = useApp();
+export default function ProjectView({ id, active = true }: { id: string; active?: boolean }) {
+  const { t, go, jobs, setNowPlaying, player } = useApp();
   const [project, setProject] = useState<Project | null>(null);
   const [peaks, setPeaks] = useState<Record<string, number[]>>({});
   const [loaded, setLoaded] = useState(false);
@@ -116,7 +116,7 @@ export default function ProjectView({ id }: { id: string }) {
   // space bar plays and pauses
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !(e.target instanceof HTMLInputElement) && !download && !downloadAll) {
+      if (active && e.code === "Space" && !(e.target instanceof HTMLInputElement) && !download && !downloadAll) {
         e.preventDefault();
         toggle();
       }
@@ -149,6 +149,22 @@ export default function ProjectView({ id }: { id: string }) {
     m.seek(Math.min(f * (live ? project!.info.duration : m.duration), m.readyUntil() - 0.05));
     setPos(m.position());
   };
+
+  // let the mini player show and control this song while you are on other screens
+  player.current = {
+    toggle,
+    position: () => mixer.current?.position() ?? 0,
+    duration: () => (project ? (live ? project.info.duration : mixer.current?.duration || project.info.duration) : 0),
+  };
+  useEffect(() => {
+    if (project && loaded) setNowPlaying({ id, name: project.name, playing });
+  }, [id, project?.name, loaded, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => () => {
+      setNowPlaying((n) => (n?.id === id ? null : n));
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   if (err) return <div className="page error-text">{err}</div>;
   if (!project) return <div className="page muted">…</div>;

@@ -6,7 +6,7 @@ import { DownloadAllDialog } from "../components/ExportDialogs";
 import { formatBytes, formatTime } from "../i18n";
 
 export default function History() {
-  const { t, lang, go, refreshJobs } = useApp();
+  const { t, lang, go, refreshJobs, forgetProject } = useApp();
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Project[]>([]);
   const [storage, setStorage] = useState<Storage | null>(null);
@@ -108,6 +108,7 @@ export default function History() {
                 <button
                   onClick={async () => {
                     if (confirm(t.confirmDelete)) {
+                      forgetProject(p.id);
                       await api.deleteProject(p.id);
                       load();
                     }

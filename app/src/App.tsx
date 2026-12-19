@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, connect, type Health, type ImportItem, type Job, type Settings } from "./api";
-import { strings, type Lang, type Strings } from "./i18n";
+import { formatTime, strings, type Lang, type Strings } from "./i18n";
 import Splash from "./screens/Splash";
 import Home from "./screens/Home";
 import ProjectView from "./screens/Project";
@@ -21,6 +21,22 @@ interface Ctx {
   refreshJobs: () => void;
   pending: ImportItem[];
   setPending: React.Dispatch<React.SetStateAction<ImportItem[]>>;
+  /** the song that keeps playing while you move around the app */
+  nowPlaying: NowPlaying | null;
+  setNowPlaying: React.Dispatch<React.SetStateAction<NowPlaying | null>>;
+  player: React.MutableRefObject<PlayerControls | null>;
+  forgetProject: (id: string) => void;
+}
+
+export interface NowPlaying {
+  id: string;
+  name: string;
+  playing: boolean;
+}
+export interface PlayerControls {
+  toggle: () => void;
+  position: () => number;
+  duration: () => number;
 }
 
 const AppCtx = createContext<Ctx>(null!);
@@ -38,6 +54,9 @@ export default function App() {
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [jobs, setJobs] = useState<Job[]>([]);
   const [pending, setPending] = useState<ImportItem[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null); // the song page stays alive (hidden) so playback continues
+  const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
+  const player = useRef<PlayerControls | null>(null);
   const remembered = useRef<Lang | null>(localStorage.getItem(LANG_KEY) as Lang | null);
 
   useEffect(() => {
@@ -86,8 +105,17 @@ export default function App() {
     return () => clearInterval(id);
   }, [ready, refreshJobs, jobs.map((j) => j.state).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const go = useCallback((r: Route) => {
+    if (r.name === "project") setOpenId(r.id);
+    setRoute(r);
+  }, []);
+  const forgetProject = useCallback((id: string) => {
+    setOpenId((cur) => (cur === id ? null : cur));
+  }, []);
+
   const t = strings[lang];
-  const ctx: Ctx = { lang, t, setLang, settings, updateSettings, health, go: setRoute, jobs, refreshJobs, pending, setPending };
+  const ctx: Ctx = { lang, t, setLang, settings, updateSettings, health, go, jobs, refreshJobs, pending, setPending, nowPlaying, setNowPlaying, player, forgetProject };
+  const onProject = route.name === "project";
 
   if (splash) {
     return (
@@ -113,18 +141,57 @@ export default function App() {
             </div>
           ) : !ready ? (
             <div className="page muted">{t.engineStarting}</div>
-          ) : route.name === "home" ? (
-            <Home />
-          ) : route.name === "history" ? (
-            <History />
-          ) : route.name === "settings" ? (
-            <SettingsView />
           ) : (
-            <ProjectView key={route.id} id={route.id} />
+            <>
+              {route.name === "home" ? <Home /> : route.name === "history" ? <History /> : route.name === "settings" ? <SettingsView /> : null}
+              {openId && (
+                <div style={{ display: onProject ? undefined : "none" }}>
+                  <ProjectView key={openId} id={openId} active={onProject} />
+                </div>
+              )}
+            </>
           )}
         </div>
+        {ready && nowPlaying && !onProject && <MiniPlayer />}
       </div>
     </AppCtx.Provider>
+  );
+}
+
+function MiniPlayer() {
+  const { nowPlaying, player, go, t } = useApp();
+  const [pos, setPos] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      if (player.current) setPos(player.current.position());
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [player]);
+  if (!nowPlaying) return null;
+  const dur = player.current?.duration() || 0;
+  return (
+    <div className="miniplayer">
+      <button className="icon primary" onClick={() => player.current?.toggle()} aria-label={nowPlaying.playing ? t.pause : t.play} title={nowPlaying.playing ? t.pause : t.play}>
+        {nowPlaying.playing ? (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="1" width="3.6" height="12" rx="1" /><rect x="8.4" y="1" width="3.6" height="12" rx="1" /></svg>
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11a1 1 0 0 0 1.5.86l9-5.5a1 1 0 0 0 0-1.72l-9-5.5A1 1 0 0 0 3 1.5z" /></svg>
+        )}
+      </button>
+      <div className="mp-info" onClick={() => go({ name: "project", id: nowPlaying.id })}>
+        <b>{nowPlaying.name}</b>
+        <div className="mp-bar">
+          <div style={{ width: `${dur ? (pos / dur) * 100 : 0}%` }} />
+        </div>
+      </div>
+      <span className="time muted">
+        {formatTime(pos)} / {formatTime(dur)}
+      </span>
+      <button onClick={() => go({ name: "project", id: nowPlaying.id })}>{t.open}</button>
+    </div>
   );
 }
 

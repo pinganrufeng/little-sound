@@ -16,6 +16,7 @@ interface Segment {
 }
 
 interface Channel {
+  base: number; // stems stored turned down are turned back up by this
   segments: Segment[];
   gain: GainNode;
   panner: StereoPannerNode;
@@ -119,16 +120,18 @@ export class Mixer {
       const gain = this.ctx.createGain();
       const panner = this.ctx.createStereoPanner();
       gain.connect(panner).connect(this.master);
-      ch = { segments: [], gain, panner, state: { volume: 1, pan: 0, solo: false, mute: false } };
+      ch = { base: 1, segments: [], gain, panner, state: { volume: 1, pan: 0, solo: false, mute: false } };
       this.channels.set(id, ch);
       this.applyLevels();
     }
     return ch;
   }
 
-  /** Load a whole stem. */
-  async load(id: string, url: string): Promise<void> {
+  /** Load a whole stem. `base`: gain for a stem stored turned down. */
+  async load(id: string, url: string, base = 1): Promise<void> {
+    this.channel(id).base = base;
     await this.addSegment(id, url, 0);
+    this.applyLevels();
   }
 
   /** Add part of a stem that starts `start` seconds into the song; plays at once if due. */
@@ -180,7 +183,7 @@ export class Mixer {
   private applyLevels() {
     const t = this.ctx.currentTime;
     for (const [id, ch] of this.channels) {
-      const level = this.audible(id) ? ch.state.volume : 0;
+      const level = this.audible(id) ? ch.state.volume * ch.base : 0;
       ch.gain.gain.setTargetAtTime(level, t, 0.015); // smooth, no clicks
       ch.panner.pan.setTargetAtTime(ch.state.pan, t, 0.015);
     }

@@ -27,6 +27,8 @@ DEMUCS = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/"
 # each file after the start of its SHA-256.
 HTDEMUCS_FT = {"f7e0c4bc-ba3fe64a.th": "ba3fe64a", "d12395a8-e57c48e6.th": "e57c48e6", "92cfc3b6-ef3bcb9c.th": "ef3bcb9c"}
 HTDEMUCS = {"955717e8-8726d21a.th": "8726d21a", "htdemucs.yaml": None}
+# htdemucs_6s: its guitar and piano outputs split the instrumental further
+HTDEMUCS_6S = {"5c90dfd2-34c22ccb.th": "34c22ccb"}
 
 
 def sha256(path):
@@ -66,7 +68,7 @@ def main():
         for name, digest in HQ_VOCALS.items():
             fetch(UVR + name, os.path.join(mdx_dir, name), expect=digest)
         os.makedirs(a.weights, exist_ok=True)
-        for name, prefix in HTDEMUCS_FT.items():
+        for name, prefix in {**HTDEMUCS_FT, **HTDEMUCS_6S}.items():
             fetch(DEMUCS + name, os.path.join(a.weights, name), prefix=prefix)
     if a.studio:
         d = os.path.join(a.out, "htdemucs")

@@ -27,6 +27,9 @@ SEGMENT = 343980  # 7.8 s, the length the models were trained on
 NFFT = 4096
 HOP = 1024
 FILES = {"drums": "htdemucs_ft_drums.onnx", "bass": "htdemucs_ft_bass.onnx", "other": "htdemucs_ft_other.onnx"}
+# htdemucs_6s, guitar and piano outputs in one file ("split the instrumental")
+SIX_FILE = "htdemucs_6s_gp.onnx"
+SIX_STEMS = ["guitar", "piano"]
 
 _WINDOW = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(NFFT) / NFFT)).astype(np.float32)  # periodic Hann
 
@@ -103,7 +106,11 @@ class DemucsOnnx:
         self.session = ort.InferenceSession(path, opts, providers=onnx_providers(device))
 
     def segment(self, signal: np.ndarray, start: int, length: int) -> np.ndarray:
-        """The stem for signal[:, start:start+length] (length <= SEGMENT) -> [2, length].
+        """The stem for signal[:, start:start+length] (length <= SEGMENT) -> [2, length]."""
+        return self.segment_all(signal, start, length)[0]
+
+    def segment_all(self, signal: np.ndarray, start: int, length: int) -> np.ndarray:
+        """Every source the file returns, for signal[:, start:start+length] -> [k, 2, length].
 
         A short piece is centred in a full segment with the real audio around it
         (zeros past either end of the song), as Demucs does.
@@ -115,8 +122,10 @@ class DemucsOnnx:
         if hi > lo:
             x[:, lo - a : hi - a] = signal[:, lo:hi]
         spec_out, wave_out = self.session.run(None, {"mix": x[None], "spec": to_channels(spec(x))})
-        y = ispec(from_channels(spec_out[0]), SEGMENT) + wave_out[0]
-        return y[:, delta // 2 : delta // 2 + length].astype(np.float32)
+        if spec_out.ndim == 4:  # one source
+            spec_out, wave_out = spec_out[:, None], wave_out[:, None]
+        ys = [ispec(from_channels(spec_out[0, i]), SEGMENT) + wave_out[0, i] for i in range(spec_out.shape[1])]
+        return np.stack(ys)[:, :, delta // 2 : delta // 2 + length].astype(np.float32)
 
 
 def segment_weight(n: int) -> np.ndarray:

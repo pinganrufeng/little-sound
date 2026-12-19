@@ -6,8 +6,9 @@ import Home from "./screens/Home";
 import ProjectView from "./screens/Project";
 import History from "./screens/History";
 import SettingsView from "./screens/Settings";
+import LiveView from "./screens/Live";
 
-export type Route = { name: "home" } | { name: "history" } | { name: "settings" } | { name: "project"; id: string };
+export type Route = { name: "home" } | { name: "live" } | { name: "history" } | { name: "settings" } | { name: "project"; id: string };
 
 interface Ctx {
   lang: Lang;
@@ -55,6 +56,7 @@ export default function App() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [pending, setPending] = useState<ImportItem[]>([]);
   const [openId, setOpenId] = useState<string | null>(null); // the song page stays alive (hidden) so playback continues
+  const [liveOpened, setLiveOpened] = useState(false); // Project mode too, once opened
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
   const player = useRef<PlayerControls | null>(null);
   const remembered = useRef<Lang | null>(localStorage.getItem(LANG_KEY) as Lang | null);
@@ -120,6 +122,7 @@ export default function App() {
 
   const go = useCallback((r: Route) => {
     if (r.name === "project") setOpenId(r.id);
+    if (r.name === "live") setLiveOpened(true);
     setRoute(r);
   }, []);
   const forgetProject = useCallback((id: string) => {
@@ -167,6 +170,11 @@ export default function App() {
           ) : (
             <>
               {route.name === "home" ? <Home /> : route.name === "history" ? <History /> : route.name === "settings" ? <SettingsView /> : null}
+              {liveOpened && (
+                <div style={{ display: route.name === "live" ? undefined : "none" }}>
+                  <LiveView active={route.name === "live"} />
+                </div>
+              )}
               {openId && (
                 <div style={{ display: onProject ? undefined : "none" }}>
                   <ProjectView key={openId} id={openId} active={onProject} />
@@ -229,9 +237,9 @@ function TopBar({ route }: { route: Route }) {
         </span>
       </div>
       <div className="nav row" style={{ marginLeft: 18, gap: 4 }}>
-        {(["home", "history", "settings"] as const).map((n) => (
+        {(["home", "live", "history", "settings"] as const).map((n) => (
           <button key={n} className={route.name === n ? "active" : ""} onClick={() => go({ name: n })}>
-            {n === "home" ? t.navHome : n === "history" ? t.navHistory : t.navSettings}
+            {n === "home" ? t.navHome : n === "live" ? t.navLive : n === "history" ? t.navHistory : t.navSettings}
           </button>
         ))}
       </div>

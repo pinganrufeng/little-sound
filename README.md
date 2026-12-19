@@ -28,6 +28,8 @@ unzip it and run `Little Sound_x.y.z_x64-setup.exe`. You need about 2 GB free on
 | **Split** | Vocals, Drums, Bass, Instrumental. Real progress with time left, cancel any time, Try again if something fails. |
 | **Mixer** | A colour-coded waveform per stem with zoom, plus play, solo, mute, volume and pan. |
 | **Download** | WAV/AIFF (16, 24, 32-bit float), FLAC, MP3, AAC, OGG at 44.1/48/96 kHz. Download all as a folder or ZIP, one format or one per stem. Every stem starts at 0:00 and has the same length. |
+| **Project mode** | Sets of up to 50 songs for playing live. Each song keeps its own tempo, key, loops and mix. Numbered loops in colour that chain (plays × N, until cue, fade-out), snap grid, undo/redo, keyboard control and a stage view. |
+| **Split further** | The instrumental into guitar, piano and keys & other. |
 | **History** | Every split saved on your machine. Search, rename, re-export, delete, and a storage meter. |
 | **Hardware** | Uses the GPU (DirectML or CUDA) when it can, and switches to the CPU by itself when the GPU can't cope. |
 

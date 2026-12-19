@@ -8,6 +8,65 @@ Newest first.
 
 ---
 
+## 1.3.0 · 2026-12-20: Project mode for playing live
+
+**Why:** 顾平安 is playing piano with a singer for three days at Sinomart from
+24 December, and wanted a "karaoke but more advanced" mode: a project holding
+up to 50 split songs, switching between them fast, each song with its own tempo,
+key and loops (FL Studio keeps everything on one tempo), loops that can chain
+("loop in a loop") and stretch a 3-minute song into 15, a snap grid, undo/redo,
+and the instrumental split further so the piano can be played live while the
+guitar and strings stay. The stage laptop has 8 GB of RAM and only ~10 GB free.
+
+**What we found**
+- Disk was the real limit: a 4-minute song took 0.5–0.7 GB (32-bit float WAV
+  stems plus 16-bit preview copies), so 50 songs would need ~30 GB.
+- No USB foot switch can be had before the gig, so everything must work from the
+  laptop keyboard with one hand, and most loops must run by themselves.
+- Open models separate guitar and piano well (htdemucs_6s); strings and pads have
+  no good open model yet.
+- The Windows FFmpeg build is LGPL, without Rubber Band, so a key change is done as
+  "play faster by p, then slow the tempo back by 1/p" (asetrate + atempo).
+  Checked: a 440 Hz tone up 3 semitones reads 523.2 Hz (expected 523.25).
+
+**What we tried for the loops:** first, each loop decided its next step as soon as
+it was scheduled. Testing showed the pass counter running ahead and a cue during
+the first pass only counting on the second. Now the step after a pass is decided
+just before the pass ends (within 0.25 s), so Enter during a pass leaves at the end
+of that same pass.
+
+**What changed**
+- **Project mode** (new tab, 项目模式): sets of up to 50 songs, song list on the
+  right (drag to reorder), click a song to open it. The next song is loaded in the
+  background, so → plays on almost at once.
+- **Per song:** tempo (the FL-style box), key ±12 semitones, beats per bar, snap
+  (bar, beat, 1/2, 1/4, off), metronome, one-bar count-in, stem mute/solo/volume,
+  notes. Saved automatically.
+- **Loops:** drag on the bar ruler to make one; drag to move, drag the edges to
+  resize, each with its own colour and number. They play in number order: a loop
+  repeats its number of plays, then playback jumps to the next loop wherever it is
+  in the song; after the last loop the song plays on. Loop types: plays × N,
+  **until cue** (vamp: repeats until Enter), **fade-out** (repeats while fading out
+  over N seconds, then stops). Jumps are sample-accurate with 4 ms crossfades. Loops
+  on/off (L) plays the song straight.
+- **Keys:** Space play/pause, Enter leave the loop, 1–9 jump to that loop on the
+  next bar line, ← → previous/next song, Ctrl+Z / Ctrl+Y undo/redo.
+- **Stage view:** big text, next song shown, no editing controls.
+- **Prepare all:** makes every tempo/key-changed copy before the show. Up to three
+  versions per song are kept.
+- **Split the instrumental** (⑂ on the song page and in Project mode): guitar, piano
+  and keys & other, which add back up exactly to the instrumental. Took 80 s for a
+  4-minute song in the cloud test machine.
+- **Storage:** stems are now FLAC, 16-bit by default (Settings → Stem storage, 24-bit
+  for studio use). Songs split before 1.3 are converted on first launch: the test
+  song went from 673 MB to 246 MB with the original kept, its stems alone from
+  ~500 MB to 61 MB. Stems louder than full scale are stored turned down, with the
+  gain saved, so nothing clips.
+- Exports can change the key too.
+- From the V2 list: every delete asks "Are you sure?" with a "This can't be undone"
+  warning (removing a song from the queue used to ask nothing); home line is now
+  "Let's cook" / 开整！; About no longer says "No account, no uploads".
+
 ## 1.2.0 · 2026-12-19: cleaner instrumental, High quality on 4 GB PCs, metronome and tempo
 
 **Why:** after 1.1.0 the instrumental still had "the whole song" in it, with the
@@ -155,8 +214,8 @@ Added during planning:
 - Smaller installer and auto-update.
 
 顾平安's details:
-- Home subtitle: replace "Everything runs on this computer. Your music never leaves it." with "Let's cook" (中文: 开整！).
-- About: remove "No account, no uploads."
+- ~~Home subtitle "Let's cook" (中文: 开整！)~~ done in 1.3.0
+- ~~About: remove "No account, no uploads."~~ done in 1.3.0
 - A few colour themes, each with touches of purple.
 - Every delete asks "Are you sure?" first, in a proper dialog with the usual warning ("This can't be undone") and a red Delete button. Today two deletes use a plain system pop-up with no warning, and removing a song from the queue has no question at all.
 

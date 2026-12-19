@@ -99,6 +99,22 @@ def write_wav_float(path: str, audio: np.ndarray, sr: int = SR) -> None:
     sf.write(path, audio.T, sr, subtype="FLOAT")
 
 
+def write_stem(path: str, audio: np.ndarray, bits: int = 16, sr: int = SR) -> float:
+    """Save a stem as FLAC (lossless; 16 or 24 bit). Returns the gain to apply when
+    reading it back: a stem louder than full scale is turned down to fit, not clipped."""
+    import soundfile as sf
+
+    peak = float(np.abs(audio).max()) if audio.size else 0.0
+    gain = max(1.0, peak / 0.999)
+    data = audio / gain if gain > 1.0 else audio
+    if bits == 16:  # triangular dither, as for 16-bit exports
+        rng = np.random.default_rng(0)
+        lsb = 1.0 / 32768
+        data = data + (rng.random(data.shape, dtype=np.float32) - rng.random(data.shape, dtype=np.float32)) * lsb
+    sf.write(path, np.clip(data, -1, 1).T, sr, subtype="PCM_16" if bits == 16 else "PCM_24", format="FLAC")
+    return gain
+
+
 def write_wav_preview(path: str, audio: np.ndarray, sr: int = SR) -> None:
     import soundfile as sf
 
@@ -172,21 +188,40 @@ def tempo_filters(ratio: float) -> list[str]:
     return out
 
 
-def stretch(src: str, dest: str, ratio: float, pcm16: bool = True) -> None:
-    """A tempo-changed copy of a WAV (for playback in the app)."""
-    args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", src, "-af", ",".join(tempo_filters(ratio) or ["anull"]),
-            "-c:a", "pcm_s16le" if pcm16 else "pcm_f32le", dest]
+def speed_filters(ratio: float = 1.0, semitones: float = 0.0, sr: int = SR) -> list[str]:
+    """Tempo `ratio` (>1 faster) and pitch shift in semitones, each independent of the other.
+
+    Pitch: play faster by p (asetrate), which raises pitch and tempo by p, then
+    take the tempo back by 1/p with atempo. Works with any FFmpeg build.
+    """
+    if abs(semitones) < 1e-3:
+        return tempo_filters(ratio)
+    rate = round(sr * 2 ** (semitones / 12))
+    p = rate / sr
+    return [f"asetrate={rate}", f"aresample={sr}"] + tempo_filters(ratio / p)
+
+
+def stretch(src: str, dest: str, ratio: float, pcm16: bool = True, semitones: float = 0.0, gain: float = 1.0) -> None:
+    """A tempo- and/or key-changed copy of a stem, for playback in the app.
+    WAV or FLAC by the destination's extension (FLAC is 16-bit)."""
+    filters = ([f"volume={gain:.6f}"] if abs(gain - 1) > 1e-6 else []) + speed_filters(ratio, semitones)
+    if dest.lower().endswith(".flac"):
+        codec = ["-c:a", "flac", "-sample_fmt", "s16"]
+    else:
+        codec = ["-c:a", "pcm_s16le" if pcm16 else "pcm_f32le"]
+    args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", src, "-af", ",".join(filters or ["anull"])] + codec + [dest]
     r = _run(args)
     if r.returncode != 0:
         raise RuntimeError("Tempo change failed: " + r.stderr.decode(errors="ignore")[-300:])
 
 
-def export(src_float_wav: str, dest: str, fmt: ExportFormat, tempo_ratio: float = 1.0) -> None:
-    """Convert a 32-bit float stem to the chosen format, at a new tempo if asked.
+def export(src_float_wav: str, dest: str, fmt: ExportFormat, tempo_ratio: float = 1.0, semitones: float = 0.0, gain: float = 1.0) -> None:
+    """Convert a stored stem (32-bit float WAV or FLAC) to the chosen format, at a
+    new tempo and key if asked.
 
     Same start as the source; the length changes with the tempo.
     """
-    filters = tempo_filters(tempo_ratio)
+    filters = ([f"volume={gain:.6f}"] if abs(gain - 1) > 1e-6 else []) + speed_filters(tempo_ratio, semitones)
     if fmt.sample_rate != SR:
         filters.append(f"aresample={fmt.sample_rate}:resampler=soxr:precision=28")
     if fmt.format in ("wav", "aiff", "flac") and fmt.bit_depth == 16:

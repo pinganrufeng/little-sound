@@ -4,6 +4,7 @@ import { api, type Project, type Storage } from "../api";
 import Waveform from "../components/Waveform";
 import { DownloadAllDialog } from "../components/ExportDialogs";
 import { formatBytes, formatTime } from "../i18n";
+import Confirm from "../components/Confirm";
 
 export default function History() {
   const { t, lang, go, refreshJobs, forgetProject } = useApp();
@@ -13,6 +14,8 @@ export default function History() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [exporting, setExporting] = useState<Project | null>(null);
+  const [ask, setAsk] = useState<{ message: string; action: string; run: () => void } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const load = () => {
     api.projects(q).then(setItems);
@@ -106,13 +109,17 @@ export default function History() {
                   {t.rename}
                 </button>
                 <button
-                  onClick={async () => {
-                    if (confirm(t.confirmDelete)) {
-                      forgetProject(p.id);
-                      await api.deleteProject(p.id);
-                      load();
-                    }
-                  }}
+                  onClick={() =>
+                    setAsk({
+                      message: `${p.name}: ${t.confirmDelete}`,
+                      action: t.delete,
+                      run: async () => {
+                        forgetProject(p.id);
+                        await api.deleteProject(p.id);
+                        load();
+                      },
+                    })
+                  }
                 >
                   {t.delete}
                 </button>
@@ -147,9 +154,13 @@ export default function History() {
           <div className="row" style={{ marginTop: 12 }}>
             <button onClick={() => api.clearCache().then(setStorage)}>{t.clearCache}</button>
             <button
-              onClick={() => {
-                if (confirm(t.keepStemsOnlyConfirm)) api.keepStemsOnly().then(setStorage).catch((e) => alert(e.message));
-              }}
+              onClick={() =>
+                setAsk({
+                  message: t.keepStemsOnlyConfirm,
+                  action: t.keepStemsOnly,
+                  run: () => api.keepStemsOnly().then(setStorage).catch((e) => setErr((e as Error).message)),
+                })
+              }
             >
               {t.keepStemsOnly}
             </button>
@@ -157,6 +168,19 @@ export default function History() {
         </div>
       )}
       {exporting && <DownloadAllDialog project={exporting} onClose={() => setExporting(null)} />}
+      {err && <div className="error-text" style={{ marginTop: 10 }}>{err}</div>}
+      {ask && (
+        <Confirm
+          message={ask.message}
+          action={ask.action}
+          onNo={() => setAsk(null)}
+          onYes={() => {
+            const a = ask;
+            setAsk(null);
+            a.run();
+          }}
+        />
+      )}
     </div>
   );
 }

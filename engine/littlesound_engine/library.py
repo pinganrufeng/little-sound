@@ -5,8 +5,13 @@ Layout of the data folder:
     incoming/                 files dropped in, before a split
     projects/<id>/project.json
     projects/<id>/source.<ext>      copy of the original (removed by "keep stems only")
-    projects/<id>/stems/<stem>.wav  32-bit float, full length, starts at 0:00
-    projects/<id>/preview/<stem>.wav 16-bit copies for playback in the app
+    projects/<id>/stems/<stem>.flac FLAC (16 or 24 bit, setting "stem_bits"), full length, starts at
+                                    0:00; played in the app and used for exports. project.json
+                                    "stem_gain" holds the gain for a stem stored turned down.
+    projects/<id>/tempo/            a tempo/key-changed copy for playback (one at a time)
+    Songs split before 1.3 have stems/<stem>.wav (32-bit float) and preview/<stem>.wav (16-bit);
+    compact() turns those into FLAC.
+    live/<id>.json            Project mode: a set of songs with their loops and settings
     cache/                    exports staged for download, ZIP files
 """
 from __future__ import annotations
@@ -29,6 +34,7 @@ DEFAULT_SETTINGS = {
     "models_dir": None,
     "update_check": False,  # the only network feature; off by default and not used in v1
     "speed": {},  # measured seconds of processing per second of audio, per backend+device
+    "stem_bits": 16,  # FLAC bit depth for stored stems: 16 (compact) or 24 (studio)
 }
 
 
@@ -65,7 +71,8 @@ class Library:
         self.projects_dir = os.path.join(self.root, "projects")
         self.incoming_dir = os.path.join(self.root, "incoming")
         self.cache_dir = os.path.join(self.root, "cache")
-        for d in (self.projects_dir, self.incoming_dir, self.cache_dir):
+        self.live_dir = os.path.join(self.root, "live")
+        for d in (self.projects_dir, self.incoming_dir, self.cache_dir, self.live_dir):
             os.makedirs(d, exist_ok=True)
         self._lock = threading.Lock()
 
@@ -105,7 +112,6 @@ class Library:
         pid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         pdir = os.path.join(self.projects_dir, pid)
         os.makedirs(os.path.join(pdir, "stems"))
-        os.makedirs(os.path.join(pdir, "preview"))
         ext = os.path.splitext(source_path)[1].lower() or ".audio"
         shutil.copy2(source_path, os.path.join(pdir, "source" + ext))
         project = {
@@ -164,6 +170,56 @@ class Library:
 
     def delete(self, pid: str) -> None:
         shutil.rmtree(self.path(pid), ignore_errors=True)
+
+    def stem_path(self, pid: str, stem: str) -> str:
+        """The stored stem: FLAC, or the 32-bit WAV of a song split before 1.3."""
+        stem = os.path.basename(stem)
+        for p in (self.path(pid, "stems", f"{stem}.flac"), self.path(pid, "stems", f"{stem}.wav")):
+            if os.path.exists(p):
+                return p
+        raise KeyError(stem)
+
+    def play_path(self, pid: str, stem: str) -> str:
+        """What the app plays: the FLAC stem, or the 16-bit preview of an older song."""
+        stem = os.path.basename(stem)
+        for p in (self.path(pid, "stems", f"{stem}.flac"), self.path(pid, "preview", f"{stem}.wav")):
+            if os.path.exists(p):
+                return p
+        raise KeyError(stem)
+
+    def compact(self, pid: str) -> int:
+        """Turn an older song's float WAV stems into FLAC and drop its previews.
+        Returns the bytes saved."""
+        import numpy as np
+        import soundfile as sf
+
+        from . import audio_io
+
+        with self._lock:
+            p = self.get(pid)
+            if p.get("status") != "done":
+                return 0
+            bits = int(self.settings().get("stem_bits", 16))
+            before = _dir_size(self.path(pid))
+            gains = dict(p.get("stem_gain", {}))
+            for st in [s["id"] for s in p.get("stems", [])]:
+                wav = self.path(pid, "stems", f"{st}.wav")
+                if not os.path.exists(wav):
+                    continue
+                audio, _ = sf.read(wav, dtype="float32", always_2d=True)
+                g = audio_io.write_stem(self.path(pid, "stems", f"{st}.flac.tmp"), audio.T.astype(np.float32), bits)
+                os.replace(self.path(pid, "stems", f"{st}.flac.tmp"), self.path(pid, "stems", f"{st}.flac"))
+                if g > 1.0:
+                    gains[st] = g
+                os.remove(wav)
+            p["stem_gain"] = gains
+            shutil.rmtree(self.path(pid, "preview"), ignore_errors=True)
+            self.save(p)
+            return max(0, before - _dir_size(self.path(pid)))
+
+    def needs_compact(self, pid: str) -> bool:
+        return os.path.isdir(self.path(pid, "preview")) or any(
+            f.endswith(".wav") for f in (os.listdir(self.path(pid, "stems")) if os.path.isdir(self.path(pid, "stems")) else []))
 
     def source_path(self, pid: str) -> str | None:
         p = self.get(pid)

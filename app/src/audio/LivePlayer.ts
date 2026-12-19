@@ -1,0 +1,511 @@
+// Project mode player: one song at a time, every stem in sync, with a chain of
+// numbered loops played in order.
+//
+// Times here are "audio seconds": positions in the audio as loaded (after any
+// tempo change). The screen converts loop positions from song time first.
+//
+// How the loop chain plays (all scheduled ahead on the audio clock, so jumps are
+// sample-accurate):
+//   - Loops are a numbered list. Only the "active" loop loops; the others are
+//     played through like any other part of the song until their turn.
+//   - Playing reaches the active loop's end -> that counts as one pass. After
+//     `repeats` passes (or, for a vamp loop, after a cue) the next loop in the
+//     list becomes active and playback jumps to its start. After the last loop
+//     the song plays on from where that loop ends.
+//   - A fade-out loop repeats while the whole mix fades out, then stops.
+
+export interface LiveLoop {
+  id: string;
+  start: number; // audio seconds
+  end: number;
+  repeats: number; // 0 = vamp: until a cue
+  fade: number; // seconds of fade-out; 0 = none
+}
+
+export interface StemLevel {
+  volume: number;
+  mute: boolean;
+  solo: boolean;
+}
+
+interface Span {
+  from: number; // audio seconds
+  to: number;
+  at: number; // ctx time it starts
+  loop: number; // index of the active loop this span plays toward, or -1
+  sources: AudioBufferSourceNode[];
+  gains: GainNode[];
+}
+
+interface Channel {
+  buffer: AudioBuffer;
+  gain: GainNode;
+  base: number; // stems stored turned down are turned back up by this
+  level: StemLevel;
+}
+
+const LOOKAHEAD = 0.25; // s of audio planned ahead; a cue up to this close to a loop's end waits one more pass
+const EDGE = 0.004; // s of fade at each jump, so cuts don't click
+
+export class LivePlayer {
+  ctx: AudioContext;
+  private master: GainNode;
+  private fadeGain: GainNode;
+  private metroGain: GainNode;
+  private channels = new Map<string, Channel>();
+  duration = 0;
+  loops: LiveLoop[] = [];
+  loopsOn = true;
+  playing = false;
+  /** index of the loop that is looping now or next, -1 when none is left */
+  active = -1;
+  /** passes done of the active loop */
+  passes = 0;
+  /** set by cue(): leave the active (vamp) loop at the end of this pass */
+  cueing = false;
+  private spans: Span[] = [];
+  private cursor = { pos: 0, at: 0 };
+  /** the cursor sits at the end of a pass of the active loop; what follows is decided
+   * only when that moment is close (so a cue during the pass still counts) */
+  private pendingPass = false;
+  private paused = 0; // position while stopped
+  private timer: number | null = null;
+  private fadeStop: number | null = null;
+  onEnded: (() => void) | null = null;
+  onChange: (() => void) | null = null;
+  // metronome
+  metro = { on: false, period: 0.5, offset: 0, beatsPerBar: 4, volume: 0.8 };
+  countIn = false;
+  private clickedUntil = 0; // ctx time up to which clicks are scheduled
+  private clicks: { osc: OscillatorNode; t: number }[] = [];
+
+  constructor() {
+    this.ctx = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
+    this.master = this.ctx.createGain();
+    this.fadeGain = this.ctx.createGain();
+    this.fadeGain.connect(this.master);
+    this.master.connect(this.ctx.destination);
+    this.metroGain = this.ctx.createGain();
+    this.metroGain.connect(this.ctx.destination);
+  }
+
+  // ---- song ---------------------------------------------------------------
+
+  /** Replace the song. Keeps nothing from the previous one. */
+  setSong(buffers: Record<string, AudioBuffer>, gains: Record<string, number>, levels: Record<string, StemLevel>) {
+    this.stop();
+    for (const ch of this.channels.values()) ch.gain.disconnect();
+    this.channels.clear();
+    this.duration = 0;
+    for (const [id, buffer] of Object.entries(buffers)) {
+      const gain = this.ctx.createGain();
+      gain.connect(this.fadeGain);
+      this.channels.set(id, { buffer, gain, base: gains[id] ?? 1, level: levels[id] ?? { volume: 1, mute: false, solo: false } });
+      this.duration = Math.max(this.duration, buffer.duration);
+    }
+    this.paused = 0;
+    this.applyLevels();
+  }
+
+  /** Swap in other audio for the same song (a tempo or key change), carrying on from `pos`. */
+  replaceBuffers(buffers: Record<string, AudioBuffer>, pos: number, loops: LiveLoop[]) {
+    const wasPlaying = this.playing;
+    const keep = { active: this.active, passes: this.passes };
+    this.stop();
+    this.duration = 0;
+    for (const [id, buffer] of Object.entries(buffers)) {
+      const ch = this.channels.get(id);
+      if (ch) ch.buffer = buffer;
+      this.duration = Math.max(this.duration, buffer.duration);
+    }
+    this.loops = loops;
+    this.paused = Math.min(pos, this.duration);
+    if (wasPlaying) {
+      this.play(this.paused, false, false);
+      this.active = keep.active;
+      this.passes = keep.passes;
+    }
+  }
+
+  get ids(): string[] {
+    return [...this.channels.keys()];
+  }
+
+  setLevel(id: string, level: StemLevel) {
+    const ch = this.channels.get(id);
+    if (!ch) return;
+    ch.level = { ...level };
+    this.applyLevels();
+  }
+
+  audible(id: string): boolean {
+    const anySolo = [...this.channels.values()].some((c) => c.level.solo);
+    const l = this.channels.get(id)?.level;
+    if (!l) return false;
+    return anySolo ? l.solo && !l.mute : !l.mute;
+  }
+
+  private applyLevels() {
+    const t = this.ctx.currentTime;
+    for (const [id, ch] of this.channels) ch.gain.gain.setTargetAtTime(this.audible(id) ? ch.level.volume * ch.base : 0, t, 0.015);
+  }
+
+  // ---- loops ----------------------------------------------------------------
+
+  /** New loop list (e.g. after an edit). Playback goes on; the plan is redone from now. */
+  setLoops(loops: LiveLoop[], loopsOn: boolean) {
+    const activeId = this.loops[this.active]?.id;
+    this.loops = loops.filter((l) => l.end - l.start > 0.05);
+    this.loopsOn = loopsOn;
+    if (!loopsOn) this.active = -1;
+    else {
+      const i = this.loops.findIndex((l) => l.id === activeId);
+      if (i >= 0) this.active = i;
+      else this.active = this.pickActive(this.position());
+    }
+    if (this.playing) this.replan();
+    this.onChange?.();
+  }
+
+  /** The first loop (by number) that hasn't ended yet at `pos`. */
+  private pickActive(pos: number): number {
+    if (!this.loopsOn) return -1;
+    return this.loops.findIndex((l) => l.end > pos + 0.01);
+  }
+
+  /** Leave the vamp (or any) loop at the end of the pass now playing. */
+  cue() {
+    if (this.active < 0) return;
+    this.cueing = true;
+    this.onChange?.();
+  }
+
+  /** Go to loop i at the next bar line (or at once when nothing is playing). */
+  jumpToLoop(i: number) {
+    const l = this.loops[i];
+    if (!l) return;
+    if (!this.playing) {
+      this.active = i;
+      this.passes = 0;
+      this.paused = l.start;
+      this.onChange?.();
+      return;
+    }
+    const at = this.nextBarTime();
+    this.cutAt(at);
+    this.active = i;
+    this.passes = 0;
+    this.cueing = false;
+    this.cursor = { pos: l.start, at };
+    this.pendingPass = false;
+    this.plan();
+    this.onChange?.();
+  }
+
+  /** ctx time of the next bar line (within the part playing now). */
+  private nextBarTime(): number {
+    const now = this.ctx.currentTime + 0.02;
+    const span = this.spanAt(now);
+    if (!span) return now;
+    const pos = span.from + (now - span.at);
+    const bar = this.metro.period * this.metro.beatsPerBar;
+    let next = bar > 0 ? this.metro.offset + Math.ceil((pos - this.metro.offset - 1e-3) / bar) * bar : pos;
+    if (next > span.to) next = span.to;
+    return span.at + (next - span.from);
+  }
+
+  // ---- transport --------------------------------------------------------------
+
+  async play(from?: number, resetLoops = true, allowCountIn = true) {
+    if (this.ctx.state === "suspended") await this.ctx.resume();
+    this.stop(false);
+    const pos = Math.max(0, Math.min(from ?? this.paused, this.duration));
+    const start = pos >= this.duration - 0.01 ? 0 : pos;
+    if (resetLoops) {
+      this.active = this.pickActive(start);
+      this.passes = 0;
+      this.cueing = false;
+    }
+    this.fadeGain.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.fadeGain.gain.setValueAtTime(1, this.ctx.currentTime);
+    let at = this.ctx.currentTime + 0.05;
+    if (allowCountIn && this.countIn && this.metro.period > 0) {
+      // one bar of clicks before the music
+      const n = this.metro.beatsPerBar;
+      for (let i = 0; i < n; i++) this.click(at + i * this.metro.period, i === 0, true);
+      at += n * this.metro.period;
+    }
+    this.cursor = { pos: start, at };
+    this.pendingPass = false;
+    this.clickedUntil = at;
+    this.playing = true;
+    this.plan();
+    this.timer = window.setInterval(() => this.tick(), 25);
+    this.onChange?.();
+  }
+
+  pause() {
+    if (!this.playing) return;
+    this.paused = this.position();
+    this.stop(false);
+    this.onChange?.();
+  }
+
+  /** Stop everything scheduled. */
+  stop(resetPos = true) {
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = null;
+    for (const s of this.spans) this.kill(s, this.ctx.currentTime);
+    this.spans = [];
+    this.stopClicks(0);
+    this.playing = false;
+    this.fadeStop = null;
+    if (resetPos) this.paused = 0;
+  }
+
+  seek(pos: number) {
+    pos = Math.max(0, Math.min(pos, this.duration));
+    if (!this.playing) {
+      this.paused = pos;
+      this.active = this.pickActive(pos);
+      this.passes = 0;
+      this.onChange?.();
+      return;
+    }
+    const at = this.ctx.currentTime + 0.03;
+    this.cutAt(at);
+    this.active = this.pickActive(pos);
+    this.passes = 0;
+    this.cueing = false;
+    this.cursor = { pos, at };
+    this.pendingPass = false;
+    this.clickedUntil = at;
+    this.plan();
+    this.onChange?.();
+  }
+
+  position(): number {
+    if (!this.playing) return this.paused;
+    const now = this.ctx.currentTime;
+    const s = this.spanAt(now);
+    if (s) return Math.min(s.from + (now - s.at), this.duration);
+    if (this.spans.length && now < this.spans[0].at) return this.spans[0].from; // count-in
+    return this.cursor.pos;
+  }
+
+  private spanAt(t: number): Span | undefined {
+    for (const s of this.spans) if (t >= s.at && t < s.at + (s.to - s.from)) return s;
+    return undefined;
+  }
+
+  // ---- planning -------------------------------------------------------------
+
+  private tick() {
+    if (!this.playing) return;
+    const now = this.ctx.currentTime;
+    if (this.fadeStop !== null && now >= this.fadeStop) {
+      this.paused = 0;
+      this.stop(false);
+      this.onEnded?.();
+      this.onChange?.();
+      return;
+    }
+    // drop spans that are over
+    this.spans = this.spans.filter((s) => s.at + (s.to - s.from) > now - 0.5);
+    this.plan();
+    this.scheduleClicks(now + 0.15);
+    if (!this.pendingPass && this.cursor.pos >= this.duration - 0.001 && now >= this.cursor.at) {
+      this.playing = false;
+      this.paused = this.duration;
+      this.stop(false);
+      this.paused = this.duration;
+      this.onEnded?.();
+      this.onChange?.();
+    }
+  }
+
+  /** Redo everything not yet heard, from now (after the loops changed). */
+  private replan() {
+    const at = this.ctx.currentTime + 0.03;
+    const span = this.spanAt(at);
+    const pos = span ? span.from + (at - span.at) : this.cursor.pos;
+    this.cutAt(at);
+    this.cursor = { pos, at };
+    this.pendingPass = false;
+    this.plan();
+  }
+
+  /** Stop what would play from ctx time `t` on, with a short fade. */
+  private stopClicks(from: number) {
+    const keep = [];
+    for (const c of this.clicks) {
+      if (c.t >= from) {
+        try {
+          c.osc.stop();
+        } catch {
+          /* not started */
+        }
+      } else keep.push(c);
+    }
+    this.clicks = keep;
+  }
+
+  private cutAt(t: number) {
+    this.stopClicks(t);
+    this.clickedUntil = Math.min(this.clickedUntil, t);
+    const keep: Span[] = [];
+    for (const s of this.spans) {
+      if (s.at >= t) this.kill(s, t);
+      else if (s.at + (s.to - s.from) > t) {
+        this.kill(s, t);
+        s.to = s.from + (t - s.at);
+        keep.push(s);
+      } else keep.push(s);
+    }
+    this.spans = keep;
+  }
+
+  private kill(s: Span, t: number) {
+    const when = Math.max(t, this.ctx.currentTime);
+    for (const g of s.gains) {
+      g.gain.cancelScheduledValues(when);
+      g.gain.setValueAtTime(1, Math.max(when - EDGE, this.ctx.currentTime));
+      g.gain.linearRampToValueAtTime(0, when);
+    }
+    for (const src of s.sources) {
+      try {
+        src.stop(when + 0.001);
+      } catch {
+        /* already stopped */
+      }
+    }
+  }
+
+  private plan() {
+    const horizon = this.ctx.currentTime + LOOKAHEAD;
+    let guard = 0;
+    while (this.playing && this.cursor.at < horizon && guard++ < 50) {
+      const loop = this.loopsOn ? this.loops[this.active] : undefined;
+      if (this.pendingPass) {
+        this.pendingPass = false;
+        if (loop) this.afterPass(loop);
+        continue;
+      }
+      const { pos, at } = this.cursor;
+      if (pos >= this.duration - 0.001) break;
+      if (loop && pos < loop.end - 0.001) {
+        if (loop.fade > 0 && this.fadeStop === null) this.startFade(at + Math.max(0, loop.start - pos), loop.fade);
+        this.addSpan(pos, loop.end, at);
+        this.cursor = { pos: loop.end, at: at + (loop.end - pos) };
+        this.pendingPass = true;
+      } else {
+        // past the active loop, or none left: play to the end of the song
+        this.addSpan(pos, this.duration, at);
+        this.cursor = { pos: this.duration, at: at + (this.duration - pos) };
+      }
+    }
+  }
+
+  /** At the end of a pass of `loop`: loop again, or move on to the next loop. */
+  private afterPass(loop: LiveLoop) {
+    this.passes += 1;
+    const vamp = loop.repeats <= 0 || loop.fade > 0;
+    const done = this.cueing || (!vamp && this.passes >= loop.repeats);
+    if (!done) {
+      this.cursor = { pos: loop.start, at: this.cursor.at };
+      return;
+    }
+    this.cueing = false;
+    this.passes = 0;
+    const next = this.active + 1 < this.loops.length ? this.active + 1 : -1;
+    this.active = next;
+    if (next >= 0) this.cursor = { pos: this.loops[next].start, at: this.cursor.at };
+    // with no loop left the song continues from the end of this loop
+    queueMicrotask(() => this.onChange?.());
+  }
+
+  private startFade(at: number, seconds: number) {
+    const g = this.fadeGain.gain;
+    g.cancelScheduledValues(at);
+    g.setValueAtTime(1, at);
+    g.linearRampToValueAtTime(0.0001, at + seconds);
+    this.fadeStop = at + seconds;
+  }
+
+  private addSpan(from: number, to: number, at: number) {
+    if (to - from <= 0.0005) return;
+    const span: Span = { from, to, at, loop: this.active, sources: [], gains: [] };
+    for (const ch of this.channels.values()) {
+      if (from >= ch.buffer.duration) continue;
+      const src = this.ctx.createBufferSource();
+      src.buffer = ch.buffer;
+      const g = this.ctx.createGain();
+      src.connect(g).connect(ch.gain);
+      const startAt = Math.max(at, this.ctx.currentTime);
+      const into = from + (startAt - at);
+      const len = Math.min(to, ch.buffer.duration) - into;
+      if (len <= 0) continue;
+      // short fades at both edges: a jump never clicks
+      g.gain.setValueAtTime(0, startAt);
+      g.gain.linearRampToValueAtTime(1, startAt + EDGE);
+      g.gain.setValueAtTime(1, Math.max(startAt + EDGE, startAt + len - EDGE));
+      g.gain.linearRampToValueAtTime(0, startAt + len);
+      src.start(startAt, into, len);
+      span.sources.push(src);
+      span.gains.push(g);
+    }
+    this.spans.push(span);
+  }
+
+  // ---- metronome --------------------------------------------------------------
+
+  private scheduleClicks(until: number) {
+    if (!this.metro.on || this.metro.period <= 0) {
+      this.clickedUntil = Math.max(this.clickedUntil, until);
+      return;
+    }
+    const { period, offset, beatsPerBar } = this.metro;
+    for (const s of this.spans) {
+      const t0 = Math.max(s.at, this.clickedUntil);
+      const t1 = Math.min(s.at + (s.to - s.from), until);
+      if (t1 <= t0) continue;
+      const p0 = s.from + (t0 - s.at);
+      const p1 = s.from + (t1 - s.at);
+      let k = Math.ceil((p0 - offset) / period - 1e-6);
+      for (;;) {
+        const beat = offset + k * period;
+        if (beat >= p1) break;
+        if (beat >= 0) this.click(s.at + (beat - s.from), ((k % beatsPerBar) + beatsPerBar) % beatsPerBar === 0);
+        k++;
+      }
+    }
+    this.clickedUntil = Math.max(this.clickedUntil, until);
+  }
+
+  private click(at: number, accent: boolean, loud = false) {
+    const t = Math.max(at, this.ctx.currentTime);
+    const osc = this.ctx.createOscillator();
+    const env = this.ctx.createGain();
+    osc.frequency.value = accent ? 1760 : 1320;
+    const v = this.metro.volume * (accent || loud ? 1 : 0.6);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(v, t + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    osc.connect(env).connect(this.metroGain);
+    osc.start(t);
+    osc.stop(t + 0.06);
+    const entry = { osc, t };
+    this.clicks.push(entry);
+    osc.onended = () => (this.clicks = this.clicks.filter((c) => c !== entry));
+  }
+
+  setMetronome(on: boolean, period: number, offset: number, beatsPerBar: number) {
+    this.metro = { ...this.metro, on, period, offset, beatsPerBar };
+    this.clickedUntil = this.ctx.currentTime + 0.02;
+  }
+
+  dispose() {
+    this.stop();
+    this.ctx.close();
+  }
+}

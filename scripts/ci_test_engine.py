@@ -45,9 +45,34 @@ try:
     took = time.time() - t0
     assert j["state"] == "done", j
     out = call("POST", f"/api/projects/{j['project_id']}/export",
-               {"items": [{"stem": s, "format": "wav", "bit_depth": 24} for s in ("vocals", "drums", "bass", "instrumental")], "mode": "zip", "lang": "zh",
+               {"items": [{"stem": s, "format": "wav", "bit_depth": 24} for s in ("vocals", "drums", "bass", "instrumental")], "mode": "zip", "lang": "zh", "semitones": -1,
                 "dest": os.path.join(work, "exports")})
     print("export:", out["paths"])
+    pid = j["project_id"]
+    proj = call("GET", f"/api/projects/{pid}")
+    stems_dir = os.path.join(work, "data", "projects", pid, "stems")
+    assert all(f.endswith(".flac") for f in os.listdir(stems_dir)), os.listdir(stems_dir)
+    # tempo and key change for playback
+    r = call("POST", f"/api/projects/{pid}/tempo", {"bpm": None, "semitones": 2})
+    print("key change:", r)
+    # split the instrumental further
+    t1 = time.time()
+    ij = call("POST", f"/api/projects/{pid}/split-instrumental")
+    while True:
+        k = next(x for x in call("GET", "/api/jobs") if x["id"] == ij["id"])
+        if k["state"] in ("done", "error", "cancelled"):
+            break
+        time.sleep(1)
+    assert k["state"] == "done", k
+    proj = call("GET", f"/api/projects/{pid}")
+    kids = [s["id"] for s in proj["stems"] if s["parent"] == "instrumental"]
+    assert kids == ["instrumental-guitar", "instrumental-piano", "instrumental-other"], proj["stems"]
+    print(f"instrumental split in {time.time() - t1:.1f} s:", kids)
+    # Project mode
+    live = call("POST", "/api/live", {"name": "CI set"})
+    live["songs"] = [{"pid": pid, "loops": [{"id": "a", "start": 1, "end": 3, "repeats": 2, "fade": 0, "color": "#fff"}]}]
+    assert call("PUT", f"/api/live/{live['id']}", live)["songs"][0]["pid"] == pid
+    assert call("GET", "/api/live")[0]["songs"] == 1
     expect = os.environ.get("EXPECT_BACKEND")
     assert not expect or j["backend"] == expect, f"ran {j['backend']}, expected {expect}"
     print(f"RESULT: 60 s of audio split in {took:.1f} s ({took / 60:.2f} s per second of audio), backend {j['backend']}")

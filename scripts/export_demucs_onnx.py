@@ -1,9 +1,11 @@
-"""Export the htdemucs_ft drums, bass and other models to ONNX, for the build machine.
+"""Export Demucs models to ONNX, for the build machine.
 
     python scripts/export_demucs_onnx.py --weights DIR --out build/models/demucs
 
 DIR holds the htdemucs_ft weights (f7e0c4bc-ba3fe64a.th for drums,
-d12395a8-e57c48e6.th for bass, 92cfc3b6-ef3bcb9c.th for other), fetched by fetch_models.py --hq. Needs torch,
+d12395a8-e57c48e6.th for bass, 92cfc3b6-ef3bcb9c.th for other) and the
+htdemucs_6s weights (5c90dfd2-34c22ccb.th, used for its guitar and piano
+outputs: "split the instrumental"), fetched by fetch_models.py --hq. Needs torch,
 demucs and onnx; the app itself needs none of them. The STFT and its inverse
 stay outside the graph (see engine/littlesound_engine/separators/demucs_onnx.py).
 --random exports untrained models with the same shape, to test the export.
@@ -17,7 +19,15 @@ from torch import nn
 
 SEGMENT = 343980
 BINS, FRAMES = 2048, 336
-MODELS = {"drums": ("f7e0c4bc-ba3fe64a.th", 0), "bass": ("d12395a8-e57c48e6.th", 1), "other": ("92cfc3b6-ef3bcb9c.th", 2)}
+# output file -> (weights, sources it returns)
+MODELS = {
+    "htdemucs_ft_drums": ("f7e0c4bc-ba3fe64a.th", ["drums"]),
+    "htdemucs_ft_bass": ("d12395a8-e57c48e6.th", ["bass"]),
+    "htdemucs_ft_other": ("92cfc3b6-ef3bcb9c.th", ["other"]),
+    # one pass gives both; the app takes "the rest" as instrumental - guitar - piano
+    "htdemucs_6s_gp": ("5c90dfd2-34c22ccb.th", ["guitar", "piano"]),
+}
+SIX = ["drums", "bass", "other", "vocals", "guitar", "piano"]
 
 
 class ChunkedMHA(nn.MultiheadAttention):
@@ -55,12 +65,15 @@ def chunk_attention(model: nn.Module) -> int:
 
 
 class Core(nn.Module):
-    """HTDemucs.forward from the spectrogram on, for one source, without the iSTFT."""
+    """HTDemucs.forward from the spectrogram on, for some sources, without the iSTFT.
 
-    def __init__(self, m, source: int):
+    One source: outputs [1, 4, F, T] and [1, 2, L]. Several: [1, k, 4, F, T] and [1, k, 2, L].
+    """
+
+    def __init__(self, m, sources: list[int]):
         super().__init__()
         self.m = m
-        self.source = source
+        self.sources = sources
 
     def forward(self, mix, mag):
         m = self.m
@@ -124,14 +137,18 @@ class Core(nn.Module):
         x = x * std[:, None] + mean[:, None]
         xt = xt.view(B, S, -1, SEGMENT)
         xt = xt * stdt[:, None] + meant[:, None]
-        return x[:, self.source], xt[:, self.source]
+        if len(self.sources) == 1:
+            return x[:, self.sources[0]], xt[:, self.sources[0]]
+        idx = torch.tensor(self.sources)
+        return x[:, idx], xt[:, idx]
 
 
-def load(weights_dir: str, filename: str, random: bool):
+def load(weights_dir: str, filename: str, random: bool, six: bool = False):
     from demucs.htdemucs import HTDemucs
 
     if random:
-        return HTDemucs(sources=["drums", "bass", "other", "vocals"], segment=7.8, bottom_channels=512).eval()
+        sources = SIX if six else ["drums", "bass", "other", "vocals"]
+        return HTDemucs(sources=sources, segment=7.8, bottom_channels=512).eval()
     from demucs.states import load_model
 
     pkg = torch.load(os.path.join(weights_dir, filename), map_location="cpu", weights_only=False)
@@ -143,21 +160,27 @@ def main():
     ap.add_argument("--weights", default=None)
     ap.add_argument("--out", required=True)
     ap.add_argument("--random", action="store_true")
+    ap.add_argument("--only", default=None, help="comma-separated output names, e.g. htdemucs_6s_gp")
     a = ap.parse_args()
     if not a.random and not a.weights:
         sys.exit("--weights is required")
     os.makedirs(a.out, exist_ok=True)
     torch.backends.mha.set_fastpath_enabled(False)  # the fused attention kernel has no ONNX export
-    for stem, (filename, source) in MODELS.items():
-        m = load(a.weights, filename, a.random)
-        assert m.sources[source] == stem, (m.sources, stem)
+    only = set(a.only.split(",")) if a.only else None
+    for out_name, (filename, wanted) in MODELS.items():
+        if only and out_name not in only:
+            continue
+        if a.weights and not a.random and not os.path.exists(os.path.join(a.weights, filename)):
+            sys.exit(f"missing weights {filename}")
+        m = load(a.weights, filename, a.random, six="6s" in out_name)
+        sources = [m.sources.index(w) for w in wanted]
         assert m.cac and m.nfft == 4096 and m.hop_length == 1024, "unexpected model layout"
         assert int(float(m.segment) * 44100) == SEGMENT, m.segment
-        print(f"{stem}: attention layers done head by head: {chunk_attention(m)}")
-        core = Core(m, source).eval()
+        print(f"{out_name}: attention layers done head by head: {chunk_attention(m)}")
+        core = Core(m, sources).eval()
         mix = torch.zeros(1, 2, SEGMENT)
         mag = torch.zeros(1, 4, BINS, FRAMES)
-        dest = os.path.join(a.out, f"htdemucs_ft_{stem}.onnx")
+        dest = os.path.join(a.out, f"{out_name}.onnx")
         with torch.no_grad():
             torch.onnx.export(
                 core, (mix, mag), dest, input_names=["mix", "spec"], output_names=["spec_out", "wave_out"],
@@ -173,10 +196,10 @@ def main():
         onnx.save_model(model, dest, save_as_external_data=True, all_tensors_to_one_file=True, location=data, size_threshold=1024)
         del model
         print("exported", dest, (os.path.getsize(dest) + os.path.getsize(os.path.join(a.out, data))) // 1_000_000, "MB")
-        check(m, source, dest)
+        check(m, sources, dest)
 
 
-def check(m, source: int, path: str):
+def check(m, sources: list[int], path: str):
     """The exported file plus the app's NumPy STFT must give what Demucs gives."""
     import numpy as np
 
@@ -188,8 +211,8 @@ def check(m, source: int, path: str):
         if type(mod) is ChunkedMHA:
             mod.__class__ = nn.MultiheadAttention
     with torch.no_grad():
-        ref = m(torch.from_numpy(x)[None])[0, source].numpy()
-    got = DemucsOnnx(path, "cpu").segment(x, 0, SEGMENT)
+        ref = m(torch.from_numpy(x)[None])[0, sources].numpy()
+    got = DemucsOnnx(path, "cpu").segment_all(x, 0, SEGMENT)
     err = float(np.abs(got - ref).max())
     print(f"  check: max difference {err:.2e} (signal peak {float(np.abs(ref).max()):.2f})")
     if err > 1e-3:

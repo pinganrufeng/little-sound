@@ -60,8 +60,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const fileUrl = (path: string) => `${base}/api/file?path=${encodeURIComponent(path)}&t=${encodeURIComponent(token)}`;
 export const liveUrl = (pid: string, stem: string, idx: number) => `${base}/api/projects/${pid}/live/${stem}/${idx}?t=${encodeURIComponent(token)}`;
-export const audioUrl = (pid: string, stem: string, bpm?: number) =>
-  `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}${bpm ? `&bpm=${bpm}` : ""}`;
+export const audioUrl = (pid: string, stem: string, bpm?: number | null, semitones = 0) =>
+  `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}${bpm ? `&bpm=${bpm}` : ""}${semitones ? `&st=${semitones}` : ""}`;
 
 // ---------- types ----------
 export interface AudioInfo {
@@ -86,6 +86,7 @@ export interface ImportItem {
 
 export interface Job {
   id: string;
+  kind: "split" | "instruments";
   project_id: string;
   name: string;
   state: "queued" | "decoding" | "separating" | "saving" | "done" | "error" | "cancelled";
@@ -114,6 +115,55 @@ export interface Project {
   thumbnail: number[];
   length_samples?: number;
   source_removed?: boolean;
+  /** stems stored turned down to fit: play them back this much louder */
+  stem_gain?: Record<string, number>;
+}
+
+/** The stems to play: a stem split further is replaced by its parts. */
+export function playStems(p: Project): string[] {
+  const parents = new Set(p.stems.map((s) => s.parent).filter(Boolean));
+  return p.stems.filter((s) => !parents.has(s.id)).map((s) => s.id);
+}
+
+// ---------- Project mode ----------
+export interface LoopDef {
+  id: string;
+  start: number; // song seconds (at the song's own tempo)
+  end: number;
+  repeats: number; // 0 = vamp: until you press Enter
+  fade: number; // seconds; 0 = no fade-out
+  color: string;
+}
+
+export interface LiveSong {
+  pid: string;
+  bpm: number | null; // tempo to play at; null = the song's own
+  semitones: number;
+  beatsPerBar: number;
+  snap: "bar" | "beat" | "1/2" | "1/4" | "off";
+  loops: LoopDef[];
+  loopsOn: boolean;
+  countIn: boolean;
+  metronome: boolean;
+  mix: Record<string, { volume: number; mute: boolean; solo: boolean }>;
+  notes: string;
+}
+
+export interface LiveSet {
+  id: string;
+  name: string;
+  created: number;
+  updated: number;
+  songs: LiveSong[];
+  current: string | null;
+}
+
+export interface LiveSummary {
+  id: string;
+  name: string;
+  created: number;
+  updated: number;
+  songs: number;
 }
 
 export interface ExportFormat {
@@ -132,12 +182,13 @@ export interface Settings {
   model: "auto" | "hq" | "htdemucs" | "mdx";
   models_dir: string | null;
   update_check: boolean;
+  stem_bits?: 16 | 24;
 }
 
 export interface Health {
   version: string;
   device: { gpu: boolean; provider: string; label: string };
-  models: { dir: string; hq: boolean; htdemucs: boolean; mdx: boolean };
+  models: { dir: string; hq: boolean; htdemucs: boolean; mdx: boolean; instruments?: boolean };
   data_dir: string;
 }
 
@@ -169,10 +220,17 @@ export const api = {
   peaks: (id: string) => req<Record<string, number[]>>("GET", `/api/projects/${id}/peaks`),
   rename: (id: string, name: string) => req<Project>("PATCH", `/api/projects/${id}`, { name }),
   deleteProject: (id: string) => req<{ ok: boolean }>("DELETE", `/api/projects/${id}`),
-  export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string, bpm?: number) =>
-    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang, bpm: bpm ?? null }),
+  export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string, bpm?: number, semitones = 0) =>
+    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang, bpm: bpm ?? null, semitones }),
   grid: (id: string) => req<{ bpm: number | null; offset: number }>("GET", `/api/projects/${id}/grid`),
-  setTempo: (id: string, bpm: number) => req<{ bpm: number; ratio: number }>("POST", `/api/projects/${id}/tempo`, { bpm }),
+  setTempo: (id: string, bpm: number | null, semitones = 0) =>
+    req<{ bpm: number | null; semitones: number; ratio: number }>("POST", `/api/projects/${id}/tempo`, { bpm, semitones }),
+  splitInstrumental: (id: string) => req<Job>("POST", `/api/projects/${id}/split-instrumental`),
+  liveList: () => req<LiveSummary[]>("GET", "/api/live"),
+  liveCreate: (name: string) => req<LiveSet>("POST", "/api/live", { name }),
+  liveGet: (id: string) => req<LiveSet>("GET", `/api/live/${id}`),
+  liveSave: (doc: LiveSet) => req<LiveSet>("PUT", `/api/live/${doc.id}`, doc),
+  liveDelete: (id: string) => req<{ ok: boolean }>("DELETE", `/api/live/${id}`),
   reveal: (path: string) => req<{ ok: boolean }>("POST", "/api/reveal", { path }),
   storage: () => req<Storage>("GET", "/api/storage"),
   clearCache: () => req<Storage>("POST", "/api/storage/clear-cache"),

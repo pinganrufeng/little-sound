@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
-import { api, audioUrl, liveUrl, type Project } from "../api";
+import { api, audioUrl, liveUrl, playStems, type Project } from "../api";
 
 const STEMS = ["vocals", "drums", "bass", "instrumental"];
 import { Mixer, type StemState } from "../audio/Mixer";
@@ -12,7 +12,7 @@ import TempoBox from "../components/TempoBox";
 const METRO_KEY = "littlesound.metronome";
 
 export default function ProjectView({ id, active = true }: { id: string; active?: boolean }) {
-  const { t, go, jobs, setNowPlaying, player } = useApp();
+  const { t, go, jobs, setNowPlaying, player, health, refreshJobs } = useApp();
   const [project, setProject] = useState<Project | null>(null);
   const [peaks, setPeaks] = useState<Record<string, number[]>>({});
   const [loaded, setLoaded] = useState(false);
@@ -39,7 +39,17 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   // what to keep when switching from the live split to the finished one
   const carry = useRef<{ pos: number; playing: boolean; states: Record<string, StemState> } | null>(null);
   const live = project?.status === "processing";
-  const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled");
+  const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled" && j.kind !== "instruments");
+  const instJob = jobs.find((j) => j.project_id === id && j.kind === "instruments" && j.state !== "cancelled");
+  const instBusy = !!instJob && ["queued", "decoding", "separating", "saving"].includes(instJob.state);
+  // the instrumental was split further: reload with its parts, keeping position and levels
+  const instDone = instJob?.state === "done";
+  useEffect(() => {
+    if (!instDone || !project || project.stems.some((s) => s.parent === "instrumental")) return;
+    const m = mixer.current;
+    if (m) carry.current = { pos: m.position(), playing: m.playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+    setVersion((v) => v + 1);
+  }, [instDone]); // eslint-disable-line react-hooks/exhaustive-deps
   const jobDone = job?.state === "done";
 
   useEffect(() => {
@@ -60,7 +70,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
         setProject(p);
         if (p.status !== "done") return;
         setPeaks(await api.peaks(id));
-        await Promise.all(p.stems.map((s) => m.load(s.id, audioUrl(id, s.id))));
+        await Promise.all(playStems(p).map((s) => m.load(s, audioUrl(id, s), p.stem_gain?.[s] ?? 1)));
         const c = carry.current;
         carry.current = null;
         if (c) {
@@ -145,7 +155,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
       const original = Math.abs(v - grid.bpm) < 1e-6;
       if (!original) await api.setTempo(id, v);
       if (seq !== tempoSeq.current) return; // a newer change is on its way
-      const urls = Object.fromEntries(project.stems.map((s) => [s.id, audioUrl(id, s.id, original ? undefined : v)]));
+      const urls = Object.fromEntries(playStems(project).map((s) => [s, audioUrl(id, s, original ? undefined : v)]));
       await m.swap(urls, (m.position() * applied) / v);
       setApplied(v);
       setPos(m.position());
@@ -329,7 +339,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
           </div>
 
           <div className="stems">
-            {(live ? STEMS.map((id) => ({ id })) : project.stems).map(({ id: stem }) => {
+            {(live ? STEMS : playStems(project)).map((stem) => {
               const st = states[stem] ?? { volume: 1, pan: 0, solo: false, mute: false };
               const audible = loaded ? mixer.current!.audible(stem) : true;
               const z = zoom[stem] ?? 1;
@@ -342,7 +352,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                   <div className="controls">
                     <div className="label">
                       <span className="dot" />
-                      {t[stem as "vocals"] ?? stem}
+                      {(t as Record<string, string>)[stem] ?? stem}
                     </div>
                     <div className="row" style={{ gap: 6 }}>
                       <button className={`icon ${st.solo ? "on" : ""}`} onClick={() => set(stem, { solo: !st.solo })} title={t.solo} aria-pressed={st.solo}>
@@ -351,9 +361,17 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                       <button className={`icon ${st.mute ? "on" : ""}`} onClick={() => set(stem, { mute: !st.mute })} title={t.mute} aria-pressed={st.mute}>
                         M
                       </button>
-                      <button className="icon" title={t.splitFurtherSoon} disabled>
-                        ⑂
-                      </button>
+                      {stem === "instrumental" && !live && health?.models.instruments && (
+                        <button
+                          className={`icon ${instBusy ? "on" : ""}`}
+                          title={instBusy ? `${t.splittingInstrumental} · ${Math.round((instJob?.progress ?? 0) * 100)}%` : `${t.splitInstrumental}. ${t.splitInstrumentalHelp}`}
+                          aria-label={t.splitInstrumental}
+                          disabled={instBusy}
+                          onClick={() => api.splitInstrumental(id).then(refreshJobs).catch((e) => setErr((e as Error).message))}
+                        >
+                          {instBusy ? `${Math.round((instJob?.progress ?? 0) * 100)}%` : "⑂"}
+                        </button>
+                      )}
                       <button className="icon" disabled={live} onClick={() => setDownload(stem)} title={t.download} aria-label={t.download}>
                         ⬇
                       </button>

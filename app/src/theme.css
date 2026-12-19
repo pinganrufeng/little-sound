@@ -25,6 +25,9 @@
   --c-drums: #ffc46b;
   --c-bass: #63d3ff;
   --c-instrumental: #7ce3b0;
+  --c-instrumental-guitar: #ff9f7a;
+  --c-instrumental-piano: #e8e4ff;
+  --c-instrumental-other: #9be86b;
   --font: "Inter", "Noto Sans SC", system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -776,4 +779,456 @@ input.tempo-lcd {
 }
 [data-theme="light"] .tempo-lcd {
   background: #1b1230;
+}
+
+/* ---------- confirm ---------- */
+.dialog.confirm {
+  width: min(440px, 92vw);
+}
+.dialog.confirm h2 {
+  margin-top: 0;
+}
+.dialog .warn {
+  color: var(--danger);
+  font-weight: 500;
+}
+button.danger {
+  background: #e0386a;
+  border-color: #e0386a;
+  color: #fff;
+  font-weight: 600;
+}
+button.danger:hover:not(:disabled) {
+  background: #f04a7c;
+  border-color: #f04a7c;
+}
+[data-theme="light"] {
+  --c-instrumental-piano: #8a7bd8;
+}
+
+/* ---------- Project mode ---------- */
+.live-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  max-width: 640px;
+}
+.live-item {
+  padding: 12px 16px;
+}
+.page.live {
+  max-width: none;
+}
+.live-head {
+  gap: 8px;
+}
+.live-head h1 {
+  margin: 0 8px;
+  cursor: text;
+}
+.live-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  margin-top: 12px;
+  align-items: start;
+}
+.live-main {
+  min-width: 0;
+}
+.empty-song {
+  padding: 28px;
+  text-align: center;
+}
+.song-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.song-title {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.song-head .facts {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.song-head .busy {
+  color: var(--accent);
+}
+.next-up {
+  font-size: 18px;
+}
+.live .transport {
+  position: static;
+  flex-wrap: wrap;
+}
+button.icon.big {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+}
+.loop-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 34px;
+}
+.loop-status.on {
+  color: var(--text);
+  background: color-mix(in srgb, var(--loop) 22%, transparent);
+  border: 1px solid var(--loop);
+}
+button.cue {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.keybox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.keybox b {
+  min-width: 28px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.keybox b.changed {
+  color: var(--accent);
+}
+.timeline-card {
+  padding: 12px 14px;
+}
+.tl-tools {
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.tl-tools select {
+  padding: 6px 8px;
+}
+.timeline {
+  position: relative;
+  user-select: none;
+  touch-action: none;
+}
+.timeline .ruler {
+  position: relative;
+  height: 26px;
+  border-bottom: 1px solid var(--border);
+  cursor: crosshair;
+  overflow: hidden;
+  background: var(--card);
+  border-radius: 8px 8px 0 0;
+}
+.timeline .tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 6px;
+  background: var(--border);
+}
+.timeline .tick.major {
+  height: 12px;
+  background: var(--muted);
+}
+.timeline .tick span {
+  position: absolute;
+  bottom: 12px;
+  left: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.timeline .creating {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  border: 1px solid var(--accent);
+}
+.timeline .lanes {
+  position: relative;
+  overflow: hidden;
+}
+.timeline .loop {
+  position: absolute;
+  height: 16px;
+  margin-top: 1px;
+  background: color-mix(in srgb, var(--loop) 55%, transparent);
+  border: 1px solid var(--loop);
+  border-radius: 5px;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #160632;
+  min-width: 6px;
+}
+.timeline .loop.active {
+  background: var(--loop);
+  box-shadow: 0 0 10px var(--loop);
+}
+.timeline .loop .h {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+.timeline .loop .h.l {
+  left: 0;
+}
+.timeline .loop .h.r {
+  right: 0;
+}
+.timeline .wave-area {
+  position: relative;
+}
+.wave.big {
+  display: block;
+  width: 100%;
+  height: 120px;
+}
+.loop-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--loop) 10%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--loop) 60%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--loop) 60%, transparent);
+  pointer-events: none;
+}
+.loop-shade.active {
+  background: color-mix(in srgb, var(--loop) 20%, transparent);
+}
+.loop-list {
+  padding: 12px 16px;
+  margin-top: 12px;
+}
+.loop-list h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.loop-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border-left: 4px solid var(--loop);
+  flex-wrap: wrap;
+}
+.loop-row + .loop-row {
+  margin-top: 4px;
+}
+.loop-row.active {
+  background: color-mix(in srgb, var(--loop) 14%, transparent);
+}
+.loop-row .num {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--loop);
+  color: #160632;
+  font-weight: 700;
+  border: none;
+}
+.loop-row .range {
+  font-variant-numeric: tabular-nums;
+  min-width: 110px;
+}
+.loop-row label {
+  gap: 6px;
+}
+.loop-row input[type="number"] {
+  padding: 5px 6px;
+}
+.live-mix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  align-items: center;
+}
+.mix-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border-left: 4px solid var(--stem-color);
+  background: var(--card);
+  min-width: 120px;
+}
+.mix-strip.silent {
+  opacity: 0.5;
+}
+.mix-strip .label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.mix-strip .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--stem-color);
+}
+.mix-strip input[type="range"] {
+  width: 110px;
+}
+.split-inst {
+  align-self: stretch;
+}
+.notes {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  font: inherit;
+  color: inherit;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.shortcuts {
+  font-size: 12px;
+  margin-top: 10px;
+}
+.setlist {
+  padding: 12px 12px;
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+}
+.setlist ol {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  overflow: auto;
+}
+.setlist li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.setlist li:hover {
+  background: var(--card-strong);
+}
+.setlist li.current {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.setlist .n {
+  width: 22px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.setlist .nm {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setlist .nm small {
+  font-size: 11px;
+}
+.setlist .rm {
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+}
+.setlist li:hover .rm {
+  opacity: 1;
+}
+.pick-list {
+  max-height: 50vh;
+  overflow: auto;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pick {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.pick:hover {
+  background: var(--card-strong);
+}
+.pick.off {
+  opacity: 0.5;
+  cursor: default;
+}
+.pick .nm {
+  font-weight: 500;
+}
+
+/* stage view: big and simple, readable from the piano */
+.live.stage .song-title {
+  font-size: 44px;
+}
+.live.stage .song-head .facts {
+  font-size: 20px;
+}
+.live.stage .transport button {
+  font-size: 18px;
+}
+.live.stage button.icon.big {
+  width: 72px;
+  height: 72px;
+}
+.live.stage .loop-status {
+  font-size: 20px;
+  padding: 10px 18px;
+}
+.live.stage button.cue {
+  font-size: 20px;
+  padding: 14px 22px;
+}
+.live.stage .wave.big {
+  height: 160px;
+}
+.live.stage .setlist li {
+  font-size: 17px;
+  padding: 10px;
+}
+.live.stage .notes {
+  font-size: 18px;
+}
+@media (max-width: 980px) {
+  .live-grid {
+    grid-template-columns: 1fr;
+  }
+  .setlist {
+    position: static;
+    max-height: none;
+  }
 }

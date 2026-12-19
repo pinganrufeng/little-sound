@@ -4,8 +4,10 @@ from __future__ import annotations
 import re
 
 STEM_LABELS = {
-    "en": {"vocals": "Vocals", "drums": "Drums", "bass": "Bass", "instrumental": "Instrumental"},
-    "zh": {"vocals": "人声", "drums": "鼓", "bass": "贝斯", "instrumental": "伴奏"},
+    "en": {"vocals": "Vocals", "drums": "Drums", "bass": "Bass", "instrumental": "Instrumental",
+           "instrumental-guitar": "Guitar", "instrumental-piano": "Piano", "instrumental-other": "Keys & Other"},
+    "zh": {"vocals": "人声", "drums": "鼓", "bass": "贝斯", "instrumental": "伴奏",
+           "instrumental-guitar": "吉他", "instrumental-piano": "钢琴", "instrumental-other": "其他乐器"},
 }
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}

@@ -62,17 +62,21 @@ def models_status(settings: dict) -> dict:
     from .separators.mdx_onnx import MdxOnnxSeparator
 
     mdir = settings.get("models_dir") or default_models_dir()
+    from .separators.instrument_split import InstrumentSplitter
+
     return {
         "dir": mdir,
         "hq": HqSeparator.available(os.path.join(mdir, "mdx"), os.path.join(mdir, "demucs")),
+        "instruments": InstrumentSplitter.available(os.path.join(mdir, "demucs")),
         "htdemucs": DemucsSeparator.available(os.path.join(mdir, "htdemucs")),
         "mdx": MdxOnnxSeparator.available(os.path.join(mdir, "mdx")),
     }
 
 
 class Job:
-    def __init__(self, project_id: str, name: str, source: str, duration: float):
+    def __init__(self, project_id: str, name: str, source: str, duration: float, kind: str = "split"):
         self.id = uuid.uuid4().hex[:10]
+        self.kind = kind  # split: a new song | instruments: split its instrumental further
         self.project_id = project_id
         self.name = name
         self.source = source
@@ -91,7 +95,7 @@ class Job:
 
     def to_dict(self) -> dict:
         return {
-            "id": self.id, "project_id": self.project_id, "name": self.name, "state": self.state,
+            "id": self.id, "kind": self.kind, "project_id": self.project_id, "name": self.name, "state": self.state,
             "progress": round(self.progress, 4), "eta": None if self.eta is None else round(self.eta),
             "error": self.error, "notice": self.notice,
             "block_seconds": self.block_seconds, "blocks_ready": self.blocks_ready, "backend": self.backend, "duration": self.duration,
@@ -107,8 +111,8 @@ class JobManager:
         self._sep_key = None
         threading.Thread(target=self._worker, daemon=True).start()
 
-    def submit(self, project_id: str, name: str, source: str, duration: float) -> Job:
-        job = Job(project_id, name, source, duration)
+    def submit(self, project_id: str, name: str, source: str, duration: float, kind: str = "split") -> Job:
+        job = Job(project_id, name, source, duration, kind)
         self.jobs[job.id] = job
         self.q.put(job)
         return job
@@ -118,7 +122,8 @@ class JobManager:
         job.cancel_event.set()
         if job.state == "queued":
             job.state = "cancelled"
-            self.lib.delete(job.project_id)
+            if job.kind == "split":
+                self.lib.delete(job.project_id)
         return job
 
     def list(self) -> list[dict]:
@@ -145,14 +150,20 @@ class JobManager:
             if job.cancel_event.is_set():
                 continue
             try:
-                self._run(job)
+                if job.kind == "instruments":
+                    self._run_instruments(job)
+                else:
+                    self._run(job)
             except CancelledError:
                 job.state = "cancelled"
-                self.lib.delete(job.project_id)
+                if job.kind == "split":
+                    self.lib.delete(job.project_id)
             except Exception as e:  # report, keep the queue going
                 traceback.print_exc()
                 job.state = "error"
                 job.error = str(e)
+                if job.kind != "split":
+                    continue
                 try:
                     p = self.lib.get(job.project_id)
                     p["status"] = "error"
@@ -218,16 +229,20 @@ class JobManager:
         project = self.lib.get(job.project_id)
         order = ["vocals", "drums", "bass", "instrumental"]
         peaks = {}
+        bits = int(self.lib.settings().get("stem_bits", 16))
+        gains = {}
         for name in order:
             audio = stems[name][:, :n]
             if audio.shape[1] < n:  # every stem: same length, starting at 0:00
                 audio = np.pad(audio, ((0, 0), (0, n - audio.shape[1])))
-            audio_io.write_wav_float(self.lib.path(job.project_id, "stems", f"{name}.wav"), audio)
-            audio_io.write_wav_preview(self.lib.path(job.project_id, "preview", f"{name}.wav"), audio)
+            g = audio_io.write_stem(self.lib.path(job.project_id, "stems", f"{name}.flac"), audio, bits)
+            if g > 1.0:
+                gains[name] = g
             peaks[name] = analysis.peaks(audio, 6000)
             if job.cancel_event.is_set():
                 raise CancelledError()
         project["stems"] = [{"id": s, "parent": None} for s in order]
+        project["stem_gain"] = gains
         project["status"] = "done"
         project["backend"] = sep.name
         project["thumbnail"] = analysis.peaks(mix, 120)
@@ -247,3 +262,77 @@ class JobManager:
         job.eta = 0
         job.state = "done"
         shutil.rmtree(live_dir, ignore_errors=True)
+
+    # ---- split the instrumental further: guitar, piano, other --------------------
+
+    def submit_instruments(self, project_id: str) -> Job:
+        p = self.lib.get(project_id)
+        if p.get("status") != "done":
+            raise ValueError("Split the song first.")
+        if any(s.get("parent") == "instrumental" for s in p.get("stems", [])):
+            raise ValueError("The instrumental is already split.")
+        for j in self.jobs.values():
+            if j.project_id == project_id and j.kind == "instruments" and j.state in ("queued", "decoding", "separating", "saving"):
+                return j
+        return self.submit(project_id, p["name"], "", float(p["info"]["duration"]), kind="instruments")
+
+    def _run_instruments(self, job: Job):
+        import soundfile as sf
+
+        from .separators.instrument_split import PARTS, InstrumentSplitter
+
+        job.started = time.time()
+        job.state = "decoding"
+        s = self.lib.settings()
+        mdir = s.get("models_dir") or default_models_dir()
+        splitter = InstrumentSplitter(os.path.join(mdir, "demucs"), s.get("device", "auto"))
+        if not InstrumentSplitter.available(os.path.join(mdir, "demucs")):
+            raise RuntimeError("The instrument model is not installed.")
+        job.backend = splitter.name
+        pid = job.project_id
+        src = self.lib.stem_path(pid, "instrumental")
+        audio, _ = sf.read(src, dtype="float32", always_2d=True)
+        instr = audio.T.copy()
+        g = float(self.lib.get(pid).get("stem_gain", {}).get("instrumental", 1.0))
+        instr *= g
+        skey = "instruments:cpu"
+        speed = s.get("speed", {}).get(skey, 1.2)
+        expected = max(job.duration * speed, 5)
+        job.eta = expected
+        job.state = "separating"
+        t0 = time.time()
+
+        def on_progress(frac: float):
+            job.progress = 0.02 + 0.93 * frac
+            el = time.time() - t0
+            job.eta = (el / frac * (1 - frac)) if frac > 0.05 else max(expected - el, 1)
+
+        parts = splitter.separate(instr, on_progress, job.cancel_event.is_set)
+        took = time.time() - t0
+        job.state = "saving"
+        bits = int(s.get("stem_bits", 16))
+        p = self.lib.get(pid)
+        gains = dict(p.get("stem_gain", {}))
+        peaks_path = self.lib.path(pid, "peaks.json")
+        import json
+
+        peaks = json.load(open(peaks_path)) if os.path.exists(peaks_path) else {}
+        for name in PARTS:
+            sid = f"instrumental-{name}"
+            gg = audio_io.write_stem(self.lib.path(pid, "stems", f"{sid}.flac"), parts[name], bits)
+            if gg > 1.0:
+                gains[sid] = gg
+            peaks[sid] = analysis.peaks(parts[name], 6000)
+        p = self.lib.get(pid)
+        p["stems"] = [x for x in p["stems"] if x.get("parent") != "instrumental"] + [
+            {"id": f"instrumental-{n}", "parent": "instrumental"} for n in PARTS]
+        p["stem_gain"] = gains
+        self.lib.save(p)
+        self.lib._write_json(peaks_path, peaks)
+        if job.duration > 10:
+            sp = dict(self.lib.settings().get("speed", {}))
+            sp[skey] = took / job.duration if skey not in sp else 0.5 * sp[skey] + 0.5 * took / job.duration
+            self.lib.update_settings({"speed": sp})
+        job.progress = 1.0
+        job.eta = 0
+        job.state = "done"

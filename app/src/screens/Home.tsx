@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
+import Confirm from "../components/Confirm";
 import { api, isSupported, isTauri, onNativeDrop, pickFiles, type ImportItem, type Job } from "../api";
 import Waveform from "../components/Waveform";
 import { formatEta, formatTime, type Strings } from "../i18n";
@@ -193,6 +194,7 @@ function Facts({ item, t }: { item: ImportItem; t: Strings }) {
 }
 
 function PendingRow({ item, t, onName, onStart, onRemove }: { item: ImportItem; t: Strings; onName: (n: string) => void; onStart: () => void; onRemove: () => void }) {
+  const [ask, setAsk] = useState(false);
   return (
     <div className="qitem card">
       <Waveform peaks={item.thumbnail} color="var(--accent)" className="thumb" />
@@ -201,13 +203,14 @@ function PendingRow({ item, t, onName, onStart, onRemove }: { item: ImportItem; 
         <Facts item={item} t={t} />
       </div>
       <div className="row">
-        <button className="ghost" onClick={onRemove}>
+        <button className="ghost" onClick={() => setAsk(true)}>
           {t.remove}
         </button>
         <button className="primary" onClick={onStart}>
           {t.split}
         </button>
       </div>
+      {ask && <Confirm message={t.confirmRemoveQueued.replace("{name}", item.name)} action={t.remove} onNo={() => setAsk(false)} onYes={onRemove} />}
     </div>
   );
 }

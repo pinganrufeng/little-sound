@@ -1,0 +1,941 @@
+// Project mode: a set of split songs for playing live, each with its own tempo,
+// key, loops and stem levels. Songs list on the right; the open song in the middle.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useApp } from "../App";
+import { api, audioUrl, playStems, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
+import { LivePlayer, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
+import Confirm from "../components/Confirm";
+import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
+import TempoBox from "../components/TempoBox";
+import { formatTime, type Strings } from "../i18n";
+
+const LOOP_COLORS = ["#ff6fb5", "#ffb84d", "#4dd4ff", "#8cf26a", "#c77dff", "#ff7a59", "#5ef0c8", "#ffe156", "#7d9cff", "#ff9ee0"];
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const FLATS: Record<string, string> = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#" };
+const BUSY = ["queued", "decoding", "separating", "saving"];
+
+function transposeKey(key: string | null, st: number): string | null {
+  if (!key || !st) return key;
+  const root0 = key.length > 1 && "#b".includes(key[1]) ? key.slice(0, 2) : key.slice(0, 1);
+  const root = FLATS[root0] ?? root0;
+  const i = NOTES.indexOf(root);
+  if (i < 0) return key;
+  return NOTES[(((i + st) % 12) + 12) % 12] + key.slice(root0.length);
+}
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+function newSong(pid: string): LiveSong {
+  return { pid, bpm: null, semitones: 0, beatsPerBar: 4, snap: "bar", loops: [], loopsOn: true, countIn: false, metronome: false, mix: {}, notes: "" };
+}
+
+/** Each song's decoded audio, kept for the open song and the next one. */
+interface Loaded {
+  key: string;
+  buffers: Record<string, AudioBuffer>;
+}
+
+export default function LiveView({ active }: { active: boolean }) {
+  const { t } = useApp();
+  const [setId, setSetId] = useState<string | null>(() => localStorage.getItem("littlesound.live") || null);
+  const [list, setList] = useState<LiveSummary[] | null>(null);
+  const [name, setName] = useState("");
+  const [ask, setAsk] = useState<{ message: string; action: string; run: () => void } | null>(null);
+
+  const refresh = useCallback(() => {
+    api.liveList().then(setList).catch(() => setList([]));
+  }, []);
+  useEffect(refresh, [refresh]);
+  useEffect(() => {
+    if (setId) localStorage.setItem("littlesound.live", setId);
+    else localStorage.removeItem("littlesound.live");
+  }, [setId]);
+
+  if (setId) return <SetView key={setId} id={setId} active={active} onClose={() => (setSetId(null), refresh())} onGone={() => (setSetId(null), refresh())} />;
+
+  return (
+    <div className="page">
+      <h1>{t.liveTitle}</h1>
+      <p className="muted">{t.liveSub}</p>
+      <form
+        className="row card"
+        style={{ padding: "12px 16px", marginTop: 16, maxWidth: 640 }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const d = await api.liveCreate(name || t.projectNamePh.replace(/^e\.g\. |^例如：/, ""));
+          setName("");
+          setSetId(d.id);
+        }}
+      >
+        <input type="text" placeholder={t.projectNamePh} value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1 }} aria-label={t.projectName} />
+        <button className="primary" type="submit">
+          + {t.newProject}
+        </button>
+      </form>
+      <div className="live-list">
+        {list && list.length === 0 && <div className="muted">{t.noLive}</div>}
+        {list?.map((d) => (
+          <div key={d.id} className="card row live-item">
+            <div style={{ flex: 1, cursor: "pointer" }} onClick={() => setSetId(d.id)}>
+              <b>{d.name}</b>
+              <div className="muted" style={{ fontSize: 12 }}>
+                {t.songsCount.replace("{n}", String(d.songs))}
+              </div>
+            </div>
+            <button className="primary" onClick={() => setSetId(d.id)}>
+              {t.open}
+            </button>
+            <button
+              className="ghost"
+              onClick={() =>
+                setAsk({
+                  message: t.confirmDeleteLive.replace("{name}", d.name),
+                  action: t.delete,
+                  run: () => api.liveDelete(d.id).then(refresh),
+                })
+              }
+            >
+              {t.delete}
+            </button>
+          </div>
+        ))}
+      </div>
+      {ask && <Confirm message={ask.message} action={ask.action} onNo={() => setAsk(null)} onYes={() => (setAsk(null), ask.run())} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function SetView({ id, active, onClose, onGone }: { id: string; active: boolean; onClose: () => void; onGone: () => void }) {
+  const { t, jobs, refreshJobs, health, nowPlaying, player: songPlayer } = useApp();
+  const [doc, setDoc] = useState<LiveSet | null>(null);
+  const [projects, setProjects] = useState<Record<string, Project>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [stage, setStage] = useState(false);
+  const [ask, setAsk] = useState<{ message: string; action: string; run: () => void; undoable?: boolean } | null>(null);
+  const [, setTick] = useState(0);
+  const [loading, setLoading] = useState<string | null>(null); // what we're waiting for
+  const [grids, setGrids] = useState<Record<string, Grid | null>>({});
+  const [peaks, setPeaks] = useState<Record<string, Record<string, number[]>>>({});
+  const [view, setView] = useState<[number, number]>([0, 1]);
+  const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const undo = useRef<LiveSet[]>([]);
+  const redo = useRef<LiveSet[]>([]);
+  const dragStart = useRef<LiveSet | null>(null);
+  const player = useRef<LivePlayer | null>(null);
+  const cache = useRef(new Map<string, Promise<Loaded>>());
+  const loadedKey = useRef<string | null>(null);
+  const openSeq = useRef(0);
+  const curRatio = useRef(1); // tempo ratio of the audio loaded now
+  const docRef = useRef<LiveSet | null>(null);
+  docRef.current = doc;
+
+  // ---- load ----
+  useEffect(() => {
+    const p = new LivePlayer();
+    player.current = p;
+    if (import.meta.env.DEV) (window as unknown as { __livePlayer: LivePlayer }).__livePlayer = p; // for tests
+    p.onChange = () => setTick((x) => x + 1);
+    p.onEnded = () => setTick((x) => x + 1);
+    Promise.all([api.liveGet(id), api.projects()])
+      .then(([d, ps]) => {
+        setProjects(Object.fromEntries(ps.map((x) => [x.id, x])));
+        // songs deleted from History since: drop them
+        const known = new Set(ps.map((x) => x.id));
+        d.songs = d.songs.filter((s) => known.has(s.pid)).map((s) => ({ ...newSong(s.pid), ...s }));
+        if (!d.current || !d.songs.some((s) => s.pid === d.current)) d.current = d.songs[0]?.pid ?? null;
+        setDoc(d);
+      })
+      .catch((e) => {
+        if (String(e.message).startsWith("Not found")) onGone();
+        else setErr(e.message);
+      });
+    return () => p.dispose();
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- save (shortly after each change) ----
+  const saveTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!doc) return;
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      api.liveSave(doc).catch((e) => setErr(e.message));
+    }, 400);
+  }, [doc]);
+
+  /** Change the set. record=false while dragging: one undo step for the whole drag. */
+  const edit = useCallback((fn: (d: LiveSet) => LiveSet, record = true) => {
+    setDoc((d) => {
+      if (!d) return d;
+      if (record) {
+        undo.current.push(dragStart.current ?? d);
+        if (undo.current.length > 200) undo.current.shift();
+        redo.current = [];
+        dragStart.current = null;
+      } else if (!dragStart.current) dragStart.current = d;
+      return fn(d);
+    });
+  }, []);
+  const editSong = useCallback(
+    (pid: string, fn: (s: LiveSong) => LiveSong, record = true) => edit((d) => ({ ...d, songs: d.songs.map((s) => (s.pid === pid ? fn(s) : s)) }), record),
+    [edit],
+  );
+  const doUndo = () => {
+    const prev = undo.current.pop();
+    if (!prev || !doc) return;
+    redo.current.push(doc);
+    setDoc(prev);
+  };
+  const doRedo = () => {
+    const next = redo.current.pop();
+    if (!next || !doc) return;
+    undo.current.push(doc);
+    setDoc(next);
+  };
+
+  const song = doc?.songs.find((s) => s.pid === doc.current) ?? null;
+  const proj = song ? projects[song.pid] : undefined;
+  const grid = song ? grids[song.pid] : null;
+  const idx = doc && song ? doc.songs.indexOf(song) : -1;
+
+  // ---- audio for a song at its tempo and key ----
+  const audioKey = (s: LiveSong, p: Project) => `${s.pid}|${s.bpm ?? ""}|${s.semitones}|${playStems(p).join(",")}`;
+
+  const fetchSong = useCallback(
+    (s: LiveSong, p: Project): Promise<Loaded> => {
+      const key = audioKey(s, p);
+      let pr = cache.current.get(key);
+      if (!pr) {
+        pr = (async () => {
+          const changed = !!s.bpm || !!s.semitones;
+          if (changed) await api.setTempo(s.pid, s.bpm, s.semitones);
+          const ctx = player.current!.ctx;
+          const stems = playStems(p);
+          const bufs = await Promise.all(
+            stems.map(async (st) => {
+              const r = await fetch(audioUrl(s.pid, st, s.bpm, s.semitones));
+              if (!r.ok) throw new Error(`could not load ${st}`);
+              return [st, await ctx.decodeAudioData(await r.arrayBuffer())] as const;
+            }),
+          );
+          return { key, buffers: Object.fromEntries(bufs) };
+        })();
+        pr.catch(() => cache.current.delete(key));
+        cache.current.set(key, pr);
+        // keep memory in check: the open song, the next one and this one
+        const keep = new Set([key, loadedKey.current]);
+        const d = docRef.current;
+        if (d) {
+          const i = d.songs.findIndex((x) => x.pid === d.current);
+          const nx = d.songs[i + 1];
+          if (nx && projectsRef.current[nx.pid]) keep.add(audioKey(nx, projectsRef.current[nx.pid]));
+        }
+        for (const k of [...cache.current.keys()]) if (!keep.has(k)) cache.current.delete(k);
+      }
+      return pr;
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+
+  const toLoops = (s: LiveSong, r: number): LiveLoop[] =>
+    s.loops.map((l) => ({ id: l.id, start: l.start / r, end: l.end / r, repeats: l.repeats, fade: l.fade }));
+
+  const levels = (s: LiveSong, p: Project): Record<string, StemLevel> =>
+    Object.fromEntries(playStems(p).map((st) => [st, s.mix[st] ?? { volume: 1, mute: false, solo: false }]));
+
+  // open the current song (or swap its audio after a tempo / key / split change).
+  // Clicking + three times makes one change, not three.
+  const curKey = song && proj ? audioKey(song, proj) : null;
+  const [wantKey, setWantKey] = useState<string | null>(null);
+  useEffect(() => {
+    const same = !!curKey && !!wantKey && curKey.split("|")[0] === wantKey.split("|")[0];
+    const id = window.setTimeout(() => setWantKey(curKey), same ? 450 : 0);
+    return () => window.clearTimeout(id);
+  }, [curKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pendingKey = curKey !== wantKey;
+  useEffect(() => {
+    if (!song || !proj || proj.status !== "done" || !curKey || wantKey !== curKey) return;
+    const pl = player.current!;
+    const seq = ++openSeq.current;
+    const sameSong = loadedKey.current?.split("|")[0] === song.pid;
+    const oldRatio = sameSong ? curRatio.current : 1;
+    setLoading(song.bpm || song.semitones ? t.preparing : t.loadingSong);
+    (async () => {
+      try {
+        let g = grids[song.pid];
+        if (g === undefined) {
+          const r = await api.grid(song.pid).catch(() => ({ bpm: null, offset: 0 }));
+          g = r.bpm ? { bpm: r.bpm, offset: r.offset } : null;
+          setGrids((x) => ({ ...x, [song.pid]: g! }));
+        }
+        if (!peaks[song.pid]) api.peaks(song.pid).then((pk) => setPeaks((x) => ({ ...x, [song.pid]: pk })));
+        const loaded = await fetchSong(song, proj);
+        if (seq !== openSeq.current) return;
+        const r = song.bpm && g?.bpm ? song.bpm / g.bpm : 1;
+        if (sameSong && pl.ids.length) {
+          const songPos = pl.position() * oldRatio;
+          pl.replaceBuffers(loaded.buffers, songPos / r, toLoops(song, r));
+        } else {
+          pl.setSong(loaded.buffers, proj.stem_gain ?? {}, levels(song, proj));
+          pl.setLoops(toLoops(song, r), song.loopsOn);
+          setView([0, 1]);
+        }
+        curRatio.current = r;
+        loadedKey.current = curKey;
+        setLoading(null);
+        setTick((x) => x + 1);
+        // get the next song ready in the background
+        const d = docRef.current;
+        const i = d ? d.songs.findIndex((x) => x.pid === song.pid) : -1;
+        const nx = d?.songs[i + 1];
+        if (nx && projectsRef.current[nx.pid]?.status === "done") fetchSong(nx, projectsRef.current[nx.pid]).catch(() => {});
+      } catch (e) {
+        if (seq === openSeq.current) {
+          setLoading(null);
+          setErr((e as Error).message);
+        }
+      }
+    })();
+  }, [wantKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // loops, levels, metronome follow the song's settings
+  useEffect(() => {
+    const pl = player.current;
+    if (!pl || !song || loadedKey.current !== curKey) return;
+    pl.setLoops(toLoops(song, curRatio.current), song.loopsOn);
+  }, [song?.loops, song?.loopsOn, curKey, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const pl = player.current;
+    if (!pl || !song || !proj) return;
+    for (const [st, l] of Object.entries(levels(song, proj))) pl.setLevel(st, l);
+  }, [song?.mix, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const pl = player.current;
+    if (!pl || !song) return;
+    const r = curRatio.current;
+    pl.countIn = song.countIn && !!grid;
+    if (grid) pl.setMetronome(song.metronome, 60 / grid.bpm / r, grid.offset / r, song.beatsPerBar);
+    else pl.setMetronome(false, 0.5, 0, 4);
+  }, [song?.metronome, song?.countIn, song?.beatsPerBar, grid, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // playhead
+  const playing = player.current?.playing ?? false;
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const f = () => {
+      setTick((x) => x + 1);
+      raf = requestAnimationFrame(f);
+    };
+    raf = requestAnimationFrame(f);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
+  // jobs: splitting an instrumental
+  const instJob = song ? jobs.find((j) => j.project_id === song.pid && j.kind === "instruments" && j.state !== "cancelled") : undefined;
+  const instBusy = !!instJob && BUSY.includes(instJob.state);
+  useEffect(() => {
+    if (instJob?.state !== "done" || !song) return;
+    api.project(song.pid).then((p) => setProjects((x) => ({ ...x, [p.id]: p })));
+  }, [instJob?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- transport ----
+  const toggle = async () => {
+    const pl = player.current;
+    if (!pl || loading || !pl.ids.length) return;
+    if (pl.playing) pl.pause();
+    else {
+      if (nowPlaying?.playing) songPlayer.current?.toggle(); // one thing plays at a time
+      await pl.play();
+    }
+    setTick((x) => x + 1);
+  };
+  const openSong = (pid: string) => {
+    player.current?.stop();
+    setDoc((d) => (d ? { ...d, current: pid } : d)); // not an undo step
+  };
+  const step = (dir: 1 | -1) => {
+    if (!doc || idx < 0) return;
+    const n = doc.songs[idx + dir];
+    if (n) openSong(n.pid);
+  };
+
+  // ---- keyboard ----
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable) return;
+      if (adding || ask) return;
+      const pl = player.current;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) return e.preventDefault(), doUndo();
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) return e.preventDefault(), doRedo();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === "Space") return e.preventDefault(), toggle();
+      if (e.key === "Enter") return e.preventDefault(), pl?.cue(), setTick((x) => x + 1);
+      if (e.key === "ArrowRight") return e.preventDefault(), step(1);
+      if (e.key === "ArrowLeft") return e.preventDefault(), step(-1);
+      if (e.key.toLowerCase() === "l" && song) return editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }));
+      if (/^[1-9]$/.test(e.key) && pl) {
+        pl.jumpToLoop(+e.key - 1);
+        setTick((x) => x + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // ---- prepare every song (tempo / key copies) before the show ----
+  const prepareAll = async () => {
+    if (!doc) return;
+    const todo = doc.songs.filter((s) => (s.bpm || s.semitones) && projects[s.pid]?.status === "done");
+    setPreparing({ done: 0, total: todo.length });
+    for (let i = 0; i < todo.length; i++) {
+      try {
+        await api.setTempo(todo[i].pid, todo[i].bpm, todo[i].semitones);
+      } catch (e) {
+        setErr((e as Error).message);
+      }
+      setPreparing({ done: i + 1, total: todo.length });
+    }
+    window.setTimeout(() => setPreparing(null), 2500);
+  };
+
+  if (err && !doc) return <div className="page error-text">{err}</div>;
+  if (!doc) return <div className="page muted">…</div>;
+
+  const pl = player.current;
+  const pos = (pl?.position() ?? 0) * curRatio.current; // song seconds
+  const duration = proj ? proj.info.duration : 0;
+  const stems = proj && proj.status === "done" ? playStems(proj) : [];
+  const mixPeaks = (() => {
+    const pk = song ? peaks[song.pid] : undefined;
+    if (!pk || !pl) return [];
+    const ids = stems.filter((s) => pk[s] && pl.audible(s));
+    if (!ids.length) return [];
+    const n = pk[ids[0]].length;
+    const out = new Array(n).fill(0);
+    for (const s of ids) for (let i = 0; i < n; i++) out[i] = Math.max(out[i], pk[s][i]);
+    return out;
+  })();
+  const loopNow = pl && pl.loopsOn && pl.active >= 0 ? song?.loops[pl.active] : undefined;
+  const next = doc.songs[idx + 1];
+
+  const addLoop = (start: number, end: number) => {
+    if (!song) return;
+    editSong(song.pid, (s) => ({
+      ...s,
+      loops: [...s.loops, { id: uid(), start, end, repeats: 2, fade: 0, color: LOOP_COLORS[s.loops.length % LOOP_COLORS.length] }],
+    }));
+  };
+  const setLoop = (lid: string, patch: Partial<LoopDef>) => song && editSong(song.pid, (s) => ({ ...s, loops: s.loops.map((l) => (l.id === lid ? { ...l, ...patch } : l)) }));
+  const moveLoop = (i: number, d: number) =>
+    song &&
+    editSong(song.pid, (s) => {
+      const loops = [...s.loops];
+      const j = i + d;
+      if (j < 0 || j >= loops.length) return s;
+      [loops[i], loops[j]] = [loops[j], loops[i]];
+      return { ...s, loops };
+    });
+  const setMix = (st: string, patch: Partial<StemLevel>) =>
+    song && editSong(song.pid, (s) => ({ ...s, mix: { ...s.mix, [st]: { ...(s.mix[st] ?? { volume: 1, mute: false, solo: false }), ...patch } } }), !("volume" in patch));
+
+  const passText = () => {
+    if (!pl || !loopNow) return song?.loops.length && pl?.loopsOn ? t.afterLoops : "";
+    const a = Math.min(pl.passes + 1, loopNow.repeats || Infinity);
+    if (pl.cueing) return t.leaving;
+    if (loopNow.repeats <= 0 || loopNow.fade > 0) return t.passVamp.replace("{a}", String(pl.passes + 1));
+    return t.pass.replace("{a}", String(a)).replace("{b}", String(loopNow.repeats));
+  };
+
+  return (
+    <div className={`page live ${stage ? "stage" : ""}`}>
+      <div className="row live-head">
+        <button className="ghost" onClick={() => (player.current?.stop(), onClose())}>
+          ← {t.back}
+        </button>
+        {renaming ? (
+          <input
+            autoFocus
+            defaultValue={doc.name}
+            onBlur={(e) => (edit((d) => ({ ...d, name: e.target.value.trim() || d.name })), setRenaming(false))}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          />
+        ) : (
+          <h1 onDoubleClick={() => setRenaming(true)} title={t.rename}>
+            {doc.name}
+          </h1>
+        )}
+        <div className="spacer" />
+        <button className="icon" title={`${t.undo} (Ctrl+Z)`} aria-label={t.undo} disabled={!undo.current.length} onClick={doUndo}>
+          ↶
+        </button>
+        <button className="icon" title={`${t.redo} (Ctrl+Y)`} aria-label={t.redo} disabled={!redo.current.length} onClick={doRedo}>
+          ↷
+        </button>
+        <button title={t.prepareSetHelp} onClick={prepareAll} disabled={!!preparing}>
+          {preparing ? (preparing.done < preparing.total ? `${t.preparing} ${preparing.done}/${preparing.total}` : `✓ ${t.prepared}`) : t.prepareSet}
+        </button>
+        <button className={stage ? "primary" : ""} onClick={() => setStage(!stage)}>
+          {stage ? t.editView : t.stage}
+        </button>
+      </div>
+      {err && (
+        <div className="error-text" onClick={() => setErr(null)} style={{ cursor: "pointer" }}>
+          {err} ✕
+        </div>
+      )}
+
+      <div className="live-grid">
+        <div className="live-main">
+          {!song || !proj ? (
+            <div className="card empty-song">
+              <p className="muted">{t.noSongsYet}</p>
+              <button className="primary" onClick={() => setAdding(true)}>
+                + {t.addSongs}
+              </button>
+            </div>
+          ) : proj.status !== "done" ? (
+            <div className="card empty-song muted">
+              {proj.name}: {t.notSplit}
+            </div>
+          ) : (
+            <>
+              <div className="song-head">
+                <div>
+                  <div className="song-title">{proj.name}</div>
+                  <div className="muted facts">
+                    <span>
+                      {formatTime(pos)} / {formatTime(duration)}
+                    </span>
+                    {grid && (
+                      <span>
+                        {t.bpm} <b>{(song.bpm ?? grid.bpm).toFixed(1).replace(/\.0$/, "")}</b>
+                      </span>
+                    )}
+                    {proj.key && (
+                      <span>
+                        {t.key} <b>{transposeKey(proj.key, song.semitones)}</b>
+                      </span>
+                    )}
+                    {(loading || pendingKey) && <span className="busy">{loading ?? t.preparing}</span>}
+                  </div>
+                </div>
+                <div className="spacer" />
+                {stage && next && (
+                  <div className="next-up">
+                    <span className="muted">{t.next} →</span> <b>{projects[next.pid]?.name}</b>
+                  </div>
+                )}
+              </div>
+
+              <div className="transport card">
+                <button className="icon primary big" onClick={toggle} disabled={!!loading} aria-label={playing ? t.pause : t.play} title={`${playing ? t.pause : t.play} (Space)`}>
+                  {playing ? (
+                    <svg width="18" height="18" viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="1" width="3.6" height="12" rx="1" /><rect x="8.4" y="1" width="3.6" height="12" rx="1" /></svg>
+                  ) : (
+                    <svg width="18" height="18" viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11a1 1 0 0 0 1.5.86l9-5.5a1 1 0 0 0 0-1.72l-9-5.5A1 1 0 0 0 3 1.5z" /></svg>
+                  )}
+                </button>
+                <button className="icon" onClick={() => (pl?.seek(0), setTick((x) => x + 1))} title={t.stop} aria-label={t.stop}>
+                  ⏮
+                </button>
+                <button className="icon" onClick={() => step(-1)} disabled={idx <= 0} title={`${t.prev} (←)`} aria-label={t.prev}>
+                  <svg width="16" height="14" viewBox="0 0 16 14" fill="currentColor"><path d="M8 1.5v11L1 7zM15 1.5v11L8 7z" /></svg>
+                </button>
+                <button className="icon" onClick={() => step(1)} disabled={!next} title={`${t.next} (→)`} aria-label={t.next}>
+                  <svg width="16" height="14" viewBox="0 0 16 14" fill="currentColor"><path d="M1 1.5v11L8 7zM8 1.5v11L15 7z" /></svg>
+                </button>
+                <div className={`loop-status ${loopNow ? "on" : ""}`} style={loopNow ? { ["--loop" as string]: loopNow.color } : undefined}>
+                  {loopNow && <b>{t.loopN.replace("{n}", String((pl?.active ?? 0) + 1))}</b>} <span>{passText()}</span>
+                </div>
+                {loopNow && (
+                  <button className="cue" onClick={() => (pl?.cue(), setTick((x) => x + 1))} title="Enter">
+                    {t.next} ⏎
+                  </button>
+                )}
+                <div className="spacer" />
+                {!stage && grid && (
+                  <>
+                    <button
+                      className={`icon ${song.metronome ? "on" : ""}`}
+                      aria-pressed={song.metronome}
+                      title={t.metronome}
+                      aria-label={t.metronome}
+                      onClick={() => editSong(song.pid, (s) => ({ ...s, metronome: !s.metronome }))}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+                        <path d="M5.6 1.8h4.8l2.6 12.4H3z" />
+                        <path d="M3.9 10.6h8.2" />
+                        <path d="M8 10.4 11.8 3.6" strokeLinecap="round" />
+                        <circle cx="10.6" cy="5.8" r="1" fill="currentColor" stroke="none" />
+                      </svg>
+                    </button>
+                    <button className={song.countIn ? "on" : ""} title={t.countInHelp} onClick={() => editSong(song.pid, (s) => ({ ...s, countIn: !s.countIn }))}>
+                      {t.countIn}
+                    </button>
+                    <TempoSongBox song={song} grid={grid} busy={!!loading} onCommit={(v) => editSong(song.pid, (s) => ({ ...s, bpm: Math.abs(v - grid.bpm) < 0.05 ? null : v }))} t={t} />
+                  </>
+                )}
+                {!stage && (
+                  <div className="keybox" title={t.keyShiftHelp}>
+                    <span className="muted">{t.keyShift}</span>
+                    <button className="icon" onClick={() => editSong(song.pid, (s) => ({ ...s, semitones: Math.max(-12, s.semitones - 1) }))} aria-label="−1">
+                      −
+                    </button>
+                    <b className={song.semitones ? "changed" : ""}>{song.semitones > 0 ? `+${song.semitones}` : song.semitones}</b>
+                    <button className="icon" onClick={() => editSong(song.pid, (s) => ({ ...s, semitones: Math.min(12, s.semitones + 1) }))} aria-label="+1">
+                      +
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="card timeline-card">
+                {!stage && (
+                  <div className="row tl-tools">
+                    <button className={song.loopsOn ? "on" : ""} onClick={() => editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }))} title="L">
+                      {song.loopsOn ? t.loopsOn : t.loopsOff}
+                    </button>
+                    <button
+                      title={t.addLoopHelp}
+                      onClick={() => {
+                        const beat = grid ? 60 / grid.bpm : 2;
+                        const s0 = Math.max(0, snapTime(pos, grid, song.beatsPerBar, "bar"));
+                        addLoop(s0, Math.min(duration, s0 + beat * song.beatsPerBar));
+                      }}
+                    >
+                      + {t.addLoop}
+                    </button>
+                    {grid && (
+                      <>
+                        <span className="muted">{t.snap}</span>
+                        <select value={song.snap} onChange={(e) => editSong(song.pid, (s) => ({ ...s, snap: e.target.value as Snap }))}>
+                          <option value="bar">{t.snapBar}</option>
+                          <option value="beat">{t.snapBeat}</option>
+                          <option value="1/2">1/2</option>
+                          <option value="1/4">1/4</option>
+                          <option value="off">{t.snapOff}</option>
+                        </select>
+                        <span className="muted">{t.beatsPerBar}</span>
+                        <select value={song.beatsPerBar} onChange={(e) => editSong(song.pid, (s) => ({ ...s, beatsPerBar: +e.target.value }))}>
+                          {[2, 3, 4, 5, 6, 7].map((n) => (
+                            <option key={n} value={n}>
+                              {n}/4
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                    <div className="spacer" />
+                    <button className="icon" title="−" onClick={() => setView(([a, b]) => [Math.max(0, a - (b - a) / 2), Math.min(1, b + (b - a) / 2)])} disabled={view[1] - view[0] >= 0.999}>
+                      −
+                    </button>
+                    <button
+                      className="icon"
+                      title="+"
+                      onClick={() =>
+                        setView(([a, b]) => {
+                          const w = Math.max(1 / 128, (b - a) / 2);
+                          const c = duration ? Math.min(Math.max(pos / duration, a), b) : (a + b) / 2;
+                          const na = Math.max(0, Math.min(1 - w, c - w / 2));
+                          return [na, na + w];
+                        })
+                      }
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+                <LoopTimeline
+                  duration={duration}
+                  peaks={mixPeaks}
+                  position={pos}
+                  grid={grid}
+                  beatsPerBar={song.beatsPerBar}
+                  snap={song.snap}
+                  loops={song.loops}
+                  active={pl?.loopsOn ? pl.active : -1}
+                  view={view}
+                  onView={setView}
+                  onSeek={(s) => (pl?.seek(s / curRatio.current), setTick((x) => x + 1))}
+                  onLoops={(loops, live) => editSong(song.pid, (s) => ({ ...s, loops }), !live)}
+                  onCreate={addLoop}
+                  showLoops={song.loopsOn}
+                />
+              </div>
+
+              {!stage && song.loopsOn && (
+                <div className="card loop-list">
+                  <h2>{t.loops}</h2>
+                  {song.loops.length === 0 && <div className="muted">{t.noLoops}</div>}
+                  {song.loops.map((l, i) => (
+                    <div key={l.id} className={`loop-row ${pl?.active === i ? "active" : ""}`} style={{ ["--loop" as string]: l.color }}>
+                      <button className="num" title={`${i + 1} — ${t.loopN.replace("{n}", String(i + 1))}`} onClick={() => (pl?.jumpToLoop(i), setTick((x) => x + 1))}>
+                        {i + 1}
+                      </button>
+                      <span className="range">
+                        {barLabel(l.start, grid, song.beatsPerBar)} → {barLabel(l.end, grid, song.beatsPerBar)}
+                      </span>
+                      <label className="row" title={t.vampHelp}>
+                        <span className="muted">{t.repeats}</span>
+                        {l.repeats > 0 && !l.fade ? (
+                          <input type="number" min={1} max={99} value={l.repeats} onChange={(e) => setLoop(l.id, { repeats: Math.max(1, Math.min(99, +e.target.value || 1)) })} style={{ width: 54 }} />
+                        ) : null}
+                        <button className={l.repeats <= 0 && !l.fade ? "on" : ""} onClick={() => setLoop(l.id, { repeats: l.repeats > 0 ? 0 : 2, fade: 0 })}>
+                          ∞ {t.vamp}
+                        </button>
+                      </label>
+                      <label className="row" title={t.fadeHelp}>
+                        <button className={l.fade > 0 ? "on" : ""} onClick={() => setLoop(l.id, { fade: l.fade > 0 ? 0 : 16 })}>
+                          {t.fadeOut}
+                        </button>
+                        {l.fade > 0 && (
+                          <>
+                            <input type="number" min={2} max={120} value={l.fade} onChange={(e) => setLoop(l.id, { fade: Math.max(2, Math.min(120, +e.target.value || 2)) })} style={{ width: 54 }} />
+                            <span className="muted">s</span>
+                          </>
+                        )}
+                      </label>
+                      <div className="spacer" />
+                      <button className="icon" onClick={() => moveLoop(i, -1)} disabled={i === 0} title={t.moveUp} aria-label={t.moveUp}>
+                        ↑
+                      </button>
+                      <button className="icon" onClick={() => moveLoop(i, 1)} disabled={i === song.loops.length - 1} title={t.moveDown} aria-label={t.moveDown}>
+                        ↓
+                      </button>
+                      <button
+                        className="icon"
+                        title={t.deleteLoop}
+                        aria-label={t.deleteLoop}
+                        onClick={() =>
+                          setAsk({
+                            message: `${t.deleteLoop} ${i + 1}?`,
+                            action: t.delete,
+                            undoable: true,
+                            run: () => editSong(song.pid, (s) => ({ ...s, loops: s.loops.filter((x) => x.id !== l.id) })),
+                          })
+                        }
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className={`card live-mix ${stage ? "compact" : ""}`}>
+                {stems.map((st) => {
+                  const l = song.mix[st] ?? { volume: 1, mute: false, solo: false };
+                  const on = pl?.audible(st) ?? true;
+                  return (
+                    <div key={st} className={`mix-strip ${on ? "" : "silent"}`} style={{ ["--stem-color" as string]: `var(--c-${st})` }}>
+                      <div className="label">
+                        <span className="dot" />
+                        {(t as Record<string, string>)[st] ?? st}
+                      </div>
+                      <div className="row" style={{ gap: 4 }}>
+                        <button className={`icon ${l.mute ? "on" : ""}`} onClick={() => setMix(st, { mute: !l.mute })} title={t.mute} aria-pressed={l.mute}>
+                          M
+                        </button>
+                        <button className={`icon ${l.solo ? "on" : ""}`} onClick={() => setMix(st, { solo: !l.solo })} title={t.solo} aria-pressed={l.solo}>
+                          S
+                        </button>
+                      </div>
+                      {!stage && (
+                        <input
+                          type="range"
+                          min={0}
+                          max={1.5}
+                          step={0.01}
+                          value={l.volume}
+                          onChange={(e) => setMix(st, { volume: +e.target.value })}
+                          onPointerUp={() => editSong(song.pid, (s) => s)}
+                          onDoubleClick={() => setMix(st, { volume: 1 })}
+                          aria-label={t.volume}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+                {!stage && !stems.some((s) => s.startsWith("instrumental-")) && health?.models.instruments && (
+                  <button
+                    className="split-inst"
+                    disabled={instBusy}
+                    title={t.splitInstrumentalHelp}
+                    onClick={() => api.splitInstrumental(song.pid).then(refreshJobs).catch((e) => setErr((e as Error).message))}
+                  >
+                    {instBusy ? `${t.splittingInstrumental} ${Math.round((instJob?.progress ?? 0) * 100)}%` : `⑂ ${t.splitInstrumental}`}
+                  </button>
+                )}
+              </div>
+
+              {(!stage || song.notes) && (
+                <textarea
+                  className="notes card"
+                  placeholder={t.notesPh}
+                  value={song.notes}
+                  readOnly={stage}
+                  onChange={(e) => editSong(song.pid, (s) => ({ ...s, notes: e.target.value }), false)}
+                  onBlur={() => editSong(song.pid, (s) => s)}
+                  aria-label={t.notes}
+                />
+              )}
+              {!stage && <div className="muted shortcuts">{t.shortcuts}</div>}
+            </>
+          )}
+        </div>
+
+        <aside className="setlist card">
+          <div className="row">
+            <h2 style={{ margin: 0 }}>{t.setList}</h2>
+            <span className="muted">{doc.songs.length}/50</span>
+            <div className="spacer" />
+            {!stage && (
+              <button onClick={() => setAdding(true)} disabled={doc.songs.length >= 50}>
+                + {t.addSongs}
+              </button>
+            )}
+          </div>
+          <ol>
+            {doc.songs.map((s, i) => {
+              const p = projects[s.pid];
+              return (
+                <li
+                  key={s.pid}
+                  className={s.pid === doc.current ? "current" : ""}
+                  draggable={!stage}
+                  onDragStart={(e) => e.dataTransfer.setData("text/x-song", String(i))}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    const from = +e.dataTransfer.getData("text/x-song");
+                    if (isNaN(from) || from === i) return;
+                    edit((d) => {
+                      const songs = [...d.songs];
+                      const [m] = songs.splice(from, 1);
+                      songs.splice(i, 0, m);
+                      return { ...d, songs };
+                    });
+                  }}
+                  onClick={() => s.pid !== doc.current && openSong(s.pid)}
+                >
+                  <span className="n">{i + 1}</span>
+                  <span className="nm">
+                    {p?.name ?? "…"}
+                    <small className="muted">
+                      {[s.bpm ? `${s.bpm} BPM` : p?.bpm ? `${p.bpm} BPM` : "", transposeKey(p?.key ?? null, s.semitones) ?? "", s.loops.length ? `⟲${s.loops.length}` : ""]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </span>
+                  {!stage && (
+                    <button
+                      className="icon ghost rm"
+                      title={t.removeFromProject}
+                      aria-label={t.removeFromProject}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAsk({
+                          message: t.confirmRemoveSong.replace("{name}", p?.name ?? ""),
+                          action: t.remove,
+                          run: () =>
+                            edit((d) => {
+                              const songs = d.songs.filter((x) => x.pid !== s.pid);
+                              return { ...d, songs, current: d.current === s.pid ? (songs[Math.min(i, songs.length - 1)]?.pid ?? null) : d.current };
+                            }),
+                        });
+                      }}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+      </div>
+
+      {adding && (
+        <AddSongs
+          t={t}
+          inSet={new Set(doc.songs.map((s) => s.pid))}
+          room={50 - doc.songs.length}
+          onClose={() => setAdding(false)}
+          onAdd={(pids, ps) => {
+            setProjects((x) => ({ ...x, ...Object.fromEntries(ps.map((p) => [p.id, p])) }));
+            edit((d) => ({ ...d, songs: [...d.songs, ...pids.map(newSong)], current: d.current ?? pids[0] ?? null }));
+            setAdding(false);
+          }}
+        />
+      )}
+      {ask && (
+        <Confirm message={ask.message} action={ask.action} undoable={ask.undoable} onNo={() => setAsk(null)} onYes={() => (setAsk(null), ask.run())} />
+      )}
+    </div>
+  );
+}
+
+function TempoSongBox({ song, grid, busy, onCommit, t }: { song: LiveSong; grid: Grid; busy: boolean; onCommit: (v: number) => void; t: Strings }) {
+  const [v, setV] = useState(song.bpm ?? grid.bpm);
+  useEffect(() => setV(song.bpm ?? grid.bpm), [song.pid, song.bpm, grid.bpm]);
+  return <TempoBox value={v} original={grid.bpm} busy={busy} onChange={setV} onCommit={onCommit} t={t} />;
+}
+
+function AddSongs({ t, inSet, room, onClose, onAdd }: { t: Strings; inSet: Set<string>; room: number; onClose: () => void; onAdd: (pids: string[], ps: Project[]) => void }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<Project[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
+  useEffect(() => {
+    const id = setTimeout(() => api.projects(q).then(setItems), 120);
+    return () => clearTimeout(id);
+  }, [q]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  const all = useMemo(() => items, [items]);
+  return (
+    <div className="backdrop" onClick={onClose}>
+      <div className="dialog wide" onClick={(e) => e.stopPropagation()}>
+        <h2>{t.addSongs}</h2>
+        <input type="search" autoFocus placeholder={t.search} value={q} onChange={(e) => setQ(e.target.value)} style={{ width: "100%" }} />
+        <div className="pick-list">
+          {all.map((p) => {
+            const already = inSet.has(p.id);
+            const ok = p.status === "done" && !already;
+            const on = picked.includes(p.id);
+            return (
+              <label key={p.id} className={`pick ${ok ? "" : "off"}`}>
+                <input
+                  type="checkbox"
+                  disabled={!ok || (!on && picked.length >= room)}
+                  checked={on || already}
+                  onChange={() => setPicked((x) => (on ? x.filter((y) => y !== p.id) : [...x, p.id]))}
+                />
+                <span className="nm">{p.name}</span>
+                <span className="muted">{[p.bpm ? `${p.bpm} BPM` : "", p.key ?? "", formatTime(p.info.duration)].filter(Boolean).join(" · ")}</span>
+                {already && <span className="muted">· {t.alreadyIn}</span>}
+                {p.status !== "done" && <span className="muted">· {t.notSplit}</span>}
+              </label>
+            );
+          })}
+        </div>
+        {room <= picked.length && <div className="muted">{t.maxSongs}</div>}
+        <div className="row" style={{ justifyContent: "flex-end", marginTop: 12, gap: 8 }}>
+          <button onClick={onClose}>{t.cancel}</button>
+          <button className="primary" disabled={!picked.length} onClick={() => onAdd(picked, items.filter((p) => picked.includes(p.id)))}>
+            {t.addSelected.replace("{n}", String(picked.length))}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

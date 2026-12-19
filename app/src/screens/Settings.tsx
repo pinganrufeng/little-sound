@@ -98,6 +98,18 @@ export default function SettingsView() {
             </select>
           </div>
           <div className="field">
+            <span className="muted">{t.stemStorage}</span>
+            <div>
+              <select value={s.stem_bits ?? 16} onChange={(e) => save({ stem_bits: +e.target.value as 16 | 24 })}>
+                <option value={16}>{t.stemStorage16}</option>
+                <option value={24}>{t.stemStorage24}</option>
+              </select>
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                {t.stemStorageNote}
+              </div>
+            </div>
+          </div>
+          <div className="field">
             <span className="muted">{t.modelsFolder}</span>
             <div className="row">
               <span className="filename" style={{ flex: 1 }}>

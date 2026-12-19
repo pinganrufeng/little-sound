@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from . import __version__, analysis, audio_io, device, exporter
 from .jobs import JobManager, models_status
 from .library import Library
+from .live import LiveStore
 
 ALLOWED_ORIGINS = [
     "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
@@ -45,10 +46,16 @@ class ExportIn(BaseModel):
     lang: str = "en"
     dest: str | None = None
     bpm: float | None = None  # export at this tempo (pitch kept)
+    semitones: float = 0.0  # export in another key (tempo kept)
 
 
 class TempoIn(BaseModel):
-    bpm: float
+    bpm: float | None = None  # None: the song's own tempo
+    semitones: float = 0.0
+
+
+class LiveIn(BaseModel):
+    name: str
 
 
 class RevealIn(BaseModel):
@@ -58,7 +65,20 @@ class RevealIn(BaseModel):
 def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     lib = Library(data_dir)
     jobs = JobManager(lib)
+    live = LiveStore(lib)
     imports: dict[str, dict] = {}
+
+    def _compact_all():
+        # songs split before 1.3: 32-bit WAV + preview -> one FLAC per stem (about 4x smaller)
+        for p in lib.list():
+            try:
+                if lib.needs_compact(p["id"]):
+                    saved = lib.compact(p["id"])
+                    print(f"compacted {p['id']}: {saved // 1_000_000} MB freed", flush=True)
+            except Exception as e:  # keep the old files; try again next launch
+                print("compact failed", p.get("id"), e, flush=True)
+
+    threading.Thread(target=_compact_all, daemon=True).start()
     app = FastAPI(title="Little Sound engine", version=__version__)
     app.add_middleware(
         CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["*"], allow_headers=["*"],
@@ -185,41 +205,67 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     def get_peaks(pid: str):
         return FileResponse(lib.path(pid, "peaks.json"), media_type="application/json")
 
+    def _tag(bpm: float | None, st: float) -> str:
+        return f"{0 if bpm is None else round(float(bpm), 3):g}_{round(float(st), 3):g}"
+
     @app.get("/api/projects/{pid}/audio/{stem}", dependencies=[api])
-    def get_audio(pid: str, stem: str, bpm: float | None = None):
-        folder = "preview"
-        if bpm is not None:
-            # a tempo-changed copy made by POST /tempo
-            meta = lib.path(pid, "tempo", "tempo.json")
-            if not os.path.exists(meta) or abs(json.load(open(meta))["bpm"] - bpm) > 1e-6:
-                raise KeyError(f"{stem} at {bpm} BPM")
-            folder = "tempo"
-        p = lib.path(pid, folder, f"{os.path.basename(stem)}.wav")
-        if not os.path.exists(p):
-            raise KeyError(stem)
-        return FileResponse(p, media_type="audio/wav")
+    def get_audio(pid: str, stem: str, bpm: float | None = None, st: float = 0.0):
+        stem = os.path.basename(stem)
+        if bpm is not None or abs(st) > 1e-6:
+            # a tempo/key-changed copy made by POST /tempo
+            for ext in ("flac", "wav"):
+                p = lib.path(pid, "tempo", _tag(bpm, st), f"{stem}.{ext}")
+                if os.path.exists(p):
+                    return FileResponse(p, media_type=f"audio/{ext}")
+            raise KeyError(f"{stem} at {bpm} BPM, {st:+g} st")
+        p = lib.play_path(pid, stem)
+        return FileResponse(p, media_type="audio/flac" if p.endswith(".flac") else "audio/wav")
 
     tempo_lock = threading.Lock()
+    KEEP_RENDERS = 3  # tempo/key versions kept per song (e.g. the live setting and a try-out)
 
     @app.post("/api/projects/{pid}/tempo", dependencies=[api])
     def set_tempo(pid: str, body: TempoIn):
-        """Make tempo-changed copies of every stem for playback (pitch kept)."""
+        """Make tempo- and/or key-changed copies of every stem for playback."""
         project = lib.get(pid)
-        if not project.get("bpm"):
+        if body.bpm is not None and not project.get("bpm"):
             raise ValueError("This song has no detected tempo to change from.")
-        if not 20 <= body.bpm <= 400:
+        if body.bpm is not None and not 20 <= body.bpm <= 400:
             raise ValueError("Tempo must be between 20 and 400 BPM.")
-        ratio = body.bpm / float(project["bpm"])
+        if abs(body.semitones) > 12:
+            raise ValueError("Key change must be within 12 semitones.")
+        ratio = body.bpm / float(project["bpm"]) if body.bpm is not None else 1.0
+        stems = [s["id"] for s in project.get("stems", [])]
+        root = lib.path(pid, "tempo")
+        folder = os.path.join(root, _tag(body.bpm, body.semitones))
+        meta = os.path.join(folder, "tempo.json")
         with tempo_lock:
-            folder = lib.path(pid, "tempo")
+            try:
+                if json.load(open(meta)).get("stems") == stems:
+                    os.utime(folder)  # recently used
+                    return {"bpm": body.bpm, "semitones": body.semitones, "ratio": ratio}
+            except (OSError, ValueError):
+                pass
+            # old single-copy layout, or too many versions: make room
+            if os.path.isdir(root):
+                for f in os.listdir(root):
+                    if not os.path.isdir(os.path.join(root, f)):
+                        os.remove(os.path.join(root, f))
+                subs = sorted((d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and os.path.join(root, d) != folder),
+                              key=lambda d: os.path.getmtime(os.path.join(root, d)))
+                for d in subs[: max(0, len(subs) - (KEEP_RENDERS - 1))]:
+                    shutil.rmtree(os.path.join(root, d), ignore_errors=True)
             shutil.rmtree(folder, ignore_errors=True)
             os.makedirs(folder)
-            stems = [s["id"] for s in project.get("stems", [])]
+
+            def one(st):
+                audio_io.stretch(lib.play_path(pid, st), os.path.join(folder, f"{st}.flac"), ratio, semitones=body.semitones)
+
             with ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(lambda st: audio_io.stretch(lib.path(pid, "preview", f"{st}.wav"), os.path.join(folder, f"{st}.wav"), ratio), stems))
-            with open(os.path.join(folder, "tempo.json"), "w") as f:
-                json.dump({"bpm": body.bpm, "ratio": ratio}, f)
-        return {"bpm": body.bpm, "ratio": ratio}
+                list(pool.map(one, stems))
+            with open(meta, "w") as f:
+                json.dump({"bpm": body.bpm, "semitones": body.semitones, "ratio": ratio, "stems": stems}, f)
+        return {"bpm": body.bpm, "semitones": body.semitones, "ratio": ratio}
 
     @app.get("/api/projects/{pid}/grid", dependencies=[api])
     def get_grid(pid: str):
@@ -229,8 +275,9 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         if not bpm:
             return {"bpm": None, "offset": 0.0}
         if project.get("beat_offset") is None or project.get("bpm_version", 1) < analysis.BPM_VERSION:
-            src = lib.path(pid, "preview", "drums.wav")
-            if not os.path.exists(src):
+            try:
+                src = lib.play_path(pid, "drums")
+            except KeyError:
                 src = lib.source_path(pid)
             y = audio_io.decode(src, sr=analysis.AN_SR, mono=True)[0] if src else None
             if y is not None and len(y):
@@ -273,7 +320,34 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             raise ValueError("Pick at least one stem.")
         if body.mode not in ("folder", "zip"):
             raise ValueError("mode must be folder or zip")
-        return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm)
+        return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm, semitones=body.semitones)
+
+    @app.post("/api/projects/{pid}/split-instrumental", dependencies=[api])
+    def split_instrumental(pid: str):
+        """Split the instrumental further into guitar, piano and keys & other."""
+        return jobs.submit_instruments(pid).to_dict()
+
+    # ---- Project mode (live sets) ------------------------------------------
+    @app.get("/api/live", dependencies=[api])
+    def live_list():
+        return live.list()
+
+    @app.post("/api/live", dependencies=[api])
+    def live_create(body: LiveIn):
+        return live.create(body.name)
+
+    @app.get("/api/live/{lid}", dependencies=[api])
+    def live_get(lid: str):
+        return live.get(lid)
+
+    @app.put("/api/live/{lid}", dependencies=[api])
+    def live_put(lid: str, doc: dict):
+        return live.save(lid, doc)
+
+    @app.delete("/api/live/{lid}", dependencies=[api])
+    def live_delete(lid: str):
+        live.delete(lid)
+        return {"ok": True}
 
     @app.get("/api/file", dependencies=[api])
     def get_file(path: str):

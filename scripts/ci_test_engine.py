@@ -48,6 +48,8 @@ try:
                {"items": [{"stem": s, "format": "wav", "bit_depth": 24} for s in ("vocals", "drums", "bass", "instrumental")], "mode": "zip", "lang": "zh",
                 "dest": os.path.join(work, "exports")})
     print("export:", out["paths"])
+    expect = os.environ.get("EXPECT_BACKEND")
+    assert not expect or j["backend"] == expect, f"ran {j['backend']}, expected {expect}"
     print(f"RESULT: 60 s of audio split in {took:.1f} s ({took / 60:.2f} s per second of audio), backend {j['backend']}")
 finally:
     proc.kill()

@@ -121,7 +121,7 @@ export interface Settings {
   export: ExportFormat;
   output_dir: string;
   device: "auto" | "gpu" | "cpu";
-  model: "auto" | "htdemucs" | "mdx";
+  model: "auto" | "hq" | "htdemucs" | "mdx";
   models_dir: string | null;
   update_check: boolean;
 }
@@ -129,7 +129,7 @@ export interface Settings {
 export interface Health {
   version: string;
   device: { gpu: boolean; provider: string; label: string };
-  models: { dir: string; htdemucs: boolean; mdx: boolean };
+  models: { dir: string; hq: boolean; htdemucs: boolean; mdx: boolean };
   data_dir: string;
 }
 

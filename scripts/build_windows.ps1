@@ -16,7 +16,15 @@ if (-not (Test-Path .venv)) { python -m venv .venv }
 if ($Studio) { & .venv\Scripts\pip install -r engine\requirements-studio.txt torch-directml }
 
 Write-Host "2/5  Models (downloaded once, then bundled)" -ForegroundColor Magenta
-if ($Studio) { & .venv\Scripts\python scripts\fetch_models.py --studio } else { & .venv\Scripts\python scripts\fetch_models.py }
+if ($Studio) { & .venv\Scripts\python scripts\fetch_models.py --hq --studio } else { & .venv\Scripts\python scripts\fetch_models.py --hq }
+if (-not ((Test-Path build\models\demucs\htdemucs_ft_drums.onnx) -and (Test-Path build\models\demucs\htdemucs_ft_bass.onnx))) {
+  # PyTorch is only needed to convert the Demucs models; it stays out of the app.
+  if (-not (Test-Path .venv-export)) { python -m venv .venv-export }
+  & .venv-export\Scripts\pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+  & .venv-export\Scripts\pip install demucs onnx onnxruntime
+  & .venv-export\Scripts\python scripts\export_demucs_onnx.py --weights build\weights --out build\models\demucs
+  if ($LASTEXITCODE -ne 0) { throw "Demucs export failed" }
+}
 
 Write-Host "3/5  FFmpeg (LGPL, shared DLLs: much smaller than two static .exe files)" -ForegroundColor Magenta
 if (-not (Test-Path build\ffmpeg\ffmpeg.exe)) {

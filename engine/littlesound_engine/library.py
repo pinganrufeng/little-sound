@@ -25,7 +25,7 @@ DEFAULT_SETTINGS = {
     "export": {"format": "wav", "bit_depth": 24, "bitrate": 320, "sample_rate": 44100},
     "output_dir": None,
     "device": "auto",  # auto | gpu | cpu
-    "model": "auto",  # auto | htdemucs | mdx
+    "model": "auto",  # auto | hq | htdemucs | mdx
     "models_dir": None,
     "update_check": False,  # the only network feature; off by default and not used in v1
     "speed": {},  # measured seconds of processing per second of audio, per backend+device

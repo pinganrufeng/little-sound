@@ -32,6 +32,10 @@ class MdxModelSpec:
 # measuring separation quality on a synthetic song (scripts/make_test_song.py).
 # "Instrumental" is not a model: it is the mix minus vocals, drums and bass, so
 # the four stems always add back up to the original song.
+# Vocals for the high-quality chain: Kim Vocal 2 (UVR, MDX-Net architecture,
+# 10.2 dB vocals SDR vs 9.6 for kuielab_a_vocals on the UVR benchmark).
+HQ_VOCALS = MdxModelSpec("vocals", "Kim_Vocal_2.onnx", n_fft=7680, dim_f=3072, dim_t=256, compensate=1.009)
+
 DEFAULT_SPECS = [
     MdxModelSpec("vocals", "kuielab_a_vocals.onnx", n_fft=6144),
     MdxModelSpec("drums", "kuielab_a_drums.onnx", n_fft=4096),
@@ -150,6 +154,15 @@ class MdxOnnxSeparator(Separator):
         """Largest block every model covers with one inference run."""
         return min(_Stft(sp.n_fft, sp.hop, sp.dim_f, sp.dim_t).chunk - 2 * (sp.n_fft // 2) for sp in self.specs)
 
+    def run_stem(self, sp: MdxModelSpec, mix: np.ndarray, s0: int, s1: int, st: "_Stft | None" = None) -> np.ndarray:
+        """One model over mix[:, s0:s1] (at most block_samples() long) -> [2, s1 - s0]."""
+        st = st or _Stft(sp.n_fft, sp.hop, sp.dim_f, sp.dim_t)
+        trim = sp.n_fft // 2
+        # the model sees `trim` samples of real audio either side of the block
+        seg = _window(mix, s0 - trim, st.chunk)
+        spec_out = self._session(sp).run(None, {"input": st.forward(seg[None])})[0]
+        return st.inverse(spec_out)[0, :, trim : trim + (s1 - s0)] * sp.compensate
+
     def _separate(self, mix, on_progress, is_cancelled, on_block) -> StemResult:
         n = mix.shape[1]
         block = self.block_samples()
@@ -161,18 +174,13 @@ class MdxOnnxSeparator(Separator):
             for sp in self.specs:
                 if is_cancelled():
                     raise CancelledError()
-                st = stfts[sp.stem]
-                trim = sp.n_fft // 2
-                # the model sees `trim` samples of real audio either side of the block
-                seg = _window(mix, s0 - trim, st.chunk)
-                spec_out = self._session(sp).run(None, {"input": st.forward(seg[None])})[0]
-                out[sp.stem][:, s0:s1] = st.inverse(spec_out)[0, :, trim : trim + (s1 - s0)] * sp.compensate
+                out[sp.stem][:, s0:s1] = self.run_stem(sp, mix, s0, s1, stfts[sp.stem])
             on_progress((b + 1) / nblocks)
             if on_block:
                 part = {k: v[:, s0:s1] for k, v in out.items()}
-                part["instrumental"] = mix[:, s0:s1] - part["vocals"] - part["drums"] - part["bass"]
+                part["instrumental"] = mix[:, s0:s1] - sum(part.values())
                 on_block(s0, s1, part)
-        out["instrumental"] = mix - out["vocals"] - out["drums"] - out["bass"]
+        out["instrumental"] = mix - sum(out.values())
         return out
 
 

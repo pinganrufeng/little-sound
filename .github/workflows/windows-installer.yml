@@ -30,6 +30,8 @@ jobs:
 
       - name: Test the packaged engine (split a 60 s synthetic song)
         shell: pwsh
+        env:
+          EXPECT_BACKEND: hq
         run: |
           .\.venv\Scripts\pip install scipy
           .\.venv\Scripts\python scripts\ci_test_engine.py build\engine\littlesound-engine.exe

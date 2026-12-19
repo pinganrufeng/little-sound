@@ -83,6 +83,10 @@ export default function SettingsView() {
             <span className="muted">{t.modelQuality}</span>
             <select value={s.model} onChange={(e) => save({ model: e.target.value as Settings["model"] })}>
               <option value="auto">{t.modelAuto}</option>
+              <option value="hq" disabled={!health?.models.hq}>
+                {t.modelHq}
+                {!health?.models.hq ? ` (${t.notInstalled})` : ""}
+              </option>
               <option value="htdemucs" disabled={!health?.models.htdemucs}>
                 {t.modelDemucs}
                 {!health?.models.htdemucs ? ` (${t.notInstalled})` : ""}

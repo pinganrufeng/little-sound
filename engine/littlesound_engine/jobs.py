@@ -12,6 +12,7 @@ import uuid
 import numpy as np
 
 from . import analysis, audio_io
+from .device import total_ram_bytes
 from .library import Library
 from .separators.base import CancelledError
 
@@ -32,29 +33,39 @@ def default_models_dir() -> str:
 
 def build_separator(settings: dict):
     from .separators.demucs_torch import DemucsSeparator
+    from .separators.hq import HqSeparator
     from .separators.mdx_onnx import MdxOnnxSeparator
 
     mdir = settings.get("models_dir") or default_models_dir()
     device = settings.get("device", "auto")
     choice = settings.get("model", "auto")
     demucs_dir = os.path.join(mdir, "htdemucs")
+    hq_dir = os.path.join(mdir, "demucs")
     mdx_dir = os.path.join(mdir, "mdx")
+    # Low-memory mode is always on: peak use drops from ~13 GB to ~1.6 GB for a
+    # 4-minute song, at a cost of under 10% in speed.
+    # "auto" picks the high-quality chain when the computer has room for it (it peaks
+    # near 2.2 GB); with less RAM it falls back to the fast chain (~1.6 GB) unless
+    # "hq" is chosen in Settings.
+    roomy = (total_ram_bytes() or 0) >= 6 * 2**30
+    if (choice == "hq" or (choice == "auto" and roomy)) and HqSeparator.available(mdx_dir, hq_dir):
+        return HqSeparator(mdx_dir, hq_dir, device=device, low_memory=True)
     if choice in ("auto", "htdemucs") and DemucsSeparator.available(demucs_dir):
         return DemucsSeparator(demucs_dir, device=device)
     if MdxOnnxSeparator.available(mdx_dir):
-        # Low-memory mode is always on: peak use drops from ~13 GB to ~1.6 GB for a
-        # 4-minute song, at a cost of under 10% in speed.
         return MdxOnnxSeparator(mdx_dir, device=device, low_memory=True)
     raise RuntimeError(f"No separation models were found in {mdir}. Reinstall 小音 Little Sound or pick the models folder in Settings.")
 
 
 def models_status(settings: dict) -> dict:
     from .separators.demucs_torch import DemucsSeparator
+    from .separators.hq import HqSeparator
     from .separators.mdx_onnx import MdxOnnxSeparator
 
     mdir = settings.get("models_dir") or default_models_dir()
     return {
         "dir": mdir,
+        "hq": HqSeparator.available(os.path.join(mdir, "mdx"), os.path.join(mdir, "demucs")),
         "htdemucs": DemucsSeparator.available(os.path.join(mdir, "htdemucs")),
         "mdx": MdxOnnxSeparator.available(os.path.join(mdir, "mdx")),
     }

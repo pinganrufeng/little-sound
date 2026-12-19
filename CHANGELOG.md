@@ -137,8 +137,26 @@ The Version 1 plan from the original spec:
 
 ---
 
-### Still to come (from the original plan)
+### Still to come
 
-- **V2:** split stems further (e.g. drums into kick, snare and hats), more BPM
-  and key tools, drag stems into a DAW, Studio mode.
+**V2 (planned 2026-12-19, not started)**
+
+From the original plan:
+- Split stems further: drums into kick, snare, hats and cymbals; lead and backing vocals; piano, guitar, strings and synths.
+- Key detection next to the BPM box.
+- Drag stems straight into a DAW, at the chosen tempo.
+- Studio mode (slowest, cleanest).
+
+Added during planning:
+- Faster High quality (lighter fp16/int8 models).
+- Pitch shift / key change, kept for export.
+- Loop and region export: pick bars on the waveform, snapped to the beat grid (顾平安 had the same idea).
+- Real-song quality scores, so improvements are measured.
+- Smaller installer and auto-update.
+
+顾平安's details:
+- Home subtitle: replace "Everything runs on this computer. Your music never leaves it." with "Let's cook".
+- About: remove "No account, no uploads."
+- A few colour themes, each with touches of purple.
+
 - **V3:** Sample and Reference workspaces.

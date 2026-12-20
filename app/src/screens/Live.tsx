@@ -151,6 +151,10 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [find, setFind] = useState(""); // search the songs: jump to any song, not only the next
+  // while a song plays, picking another one only lines it up; "Switch" opens it
+  const [queued, setQueued] = useState<string | null>(null);
+  const queuedRef = useRef<string | null>(null);
+  queuedRef.current = queued;
   const findBox = useRef<HTMLInputElement>(null);
   const undo = useRef<LiveSet[]>([]);
   const redo = useRef<LiveSet[]>([]);
@@ -270,6 +274,8 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
           const i = d.songs.findIndex((x) => x.pid === d.current);
           const nx = d.songs[i + 1];
           if (nx && projectsRef.current[nx.pid]) keep.add(audioKey(nx, projectsRef.current[nx.pid]));
+          const q = d.songs.find((x) => x.pid === queuedRef.current);
+          if (q && projectsRef.current[q.pid]) keep.add(audioKey(q, projectsRef.current[q.pid]));
         }
         for (const k of [...cache.current.keys()]) if (!keep.has(k)) cache.current.delete(k);
       }
@@ -409,12 +415,28 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   };
   const openSong = (pid: string) => {
     player.current?.stop();
+    setQueued(null);
     setDoc((d) => (d ? { ...d, current: pid } : d)); // not an undo step
+  };
+  // pick a song: open it now, or (while one is playing) line it up without stopping the music
+  const pickSong = (pid: string) => {
+    if (!doc) return;
+    if (pid === doc.current) return setQueued(null);
+    if (!player.current?.playing) return openSong(pid);
+    setQueued(pid);
+    const s = doc.songs.find((x) => x.pid === pid);
+    const p = projects[pid];
+    if (s && p?.status === "done") fetchSong(s, p).catch(() => {}); // load it now so the switch is instant
+  };
+  const switchNow = () => {
+    if (queued && doc?.songs.some((s) => s.pid === queued)) openSong(queued);
+    else setQueued(null);
   };
   const step = (dir: 1 | -1) => {
     if (!doc || idx < 0) return;
-    const n = doc.songs[idx + dir];
-    if (n) openSong(n.pid);
+    const from = queued ? doc.songs.findIndex((s) => s.pid === queued) : idx;
+    const n = doc.songs[(from < 0 ? idx : from) + dir];
+    if (n) pickSong(n.pid);
   };
 
   // ---- keyboard ----
@@ -431,7 +453,9 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "/") return e.preventDefault(), findBox.current?.focus();
       if (e.code === "Space") return e.preventDefault(), toggle();
+      if (e.key === "Enter" && e.shiftKey) return e.preventDefault(), switchNow();
       if (e.key === "Enter") return e.preventDefault(), pl?.cue(), setTick((x) => x + 1);
+      if (e.key === "Escape" && queued) return e.preventDefault(), setQueued(null);
       if (e.key === "ArrowRight") return e.preventDefault(), step(1);
       if (e.key === "ArrowLeft") return e.preventDefault(), step(-1);
       if (e.key.toLowerCase() === "l" && song) return editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }));
@@ -479,6 +503,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   })();
   const loopNow = pl && pl.loopsOn && pl.active >= 0 ? song?.loops[pl.active] : undefined;
   const next = doc.songs[idx + 1];
+  const upNext = (queued ? doc.songs.find((s) => s.pid === queued) : undefined) ?? null;
 
   // zoomed in and playing: keep the playhead in view, a page at a time
   if (playing && duration && view[1] - view[0] < 0.999) {
@@ -599,13 +624,29 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   </div>
                 </div>
                 <div className="spacer" />
-                {stage && next && (
+                {stage && !upNext && next && (
                   <div className="next-up">
                     <span className="muted">{t.next} →</span> <b>{projects[next.pid]?.name}</b>
                   </div>
                 )}
               </div>
 
+              {upNext && (
+                <div className="queued-bar card">
+                  <span className="muted">{t.upNext}</span>
+                  <b>
+                    {doc.songs.indexOf(upNext) + 1}. {projects[upNext.pid]?.name ?? "…"}
+                  </b>
+                  <span className="muted small">{t.upNextHelp}</span>
+                  <div className="spacer" />
+                  <button className="primary" onClick={switchNow} title="Shift+Enter">
+                    {t.switchNow} ⇧⏎
+                  </button>
+                  <button className="ghost" onClick={() => setQueued(null)} title="Esc">
+                    {t.cancel}
+                  </button>
+                </div>
+              )}
               <div className="transport card">
                 <button className="icon primary big" onClick={toggle} disabled={!!loading} aria-label={playing ? t.pause : t.play} title={`${playing ? t.pause : t.play} (Space)`}>
                   {playing ? (
@@ -915,7 +956,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
               }
               if (e.key === "Enter") {
                 const hit = doc.songs.find((s) => matches(s));
-                if (hit) openSong(hit.pid);
+                if (hit) pickSong(hit.pid);
                 setFind("");
                 e.currentTarget.blur();
               }
@@ -929,7 +970,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
               return (
                 <li
                   key={s.pid}
-                  className={s.pid === doc.current ? "current" : ""}
+                  className={s.pid === doc.current ? "current" : s.pid === queued ? "queued" : ""}
                   draggable={!stage && !find}
                   onDragStart={(e) => e.dataTransfer.setData("text/x-song", String(i))}
                   onDragOver={(e) => e.preventDefault()}
@@ -944,7 +985,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                     });
                   }}
                   onClick={() => {
-                    if (s.pid !== doc.current) openSong(s.pid);
+                    pickSong(s.pid);
                     setFind("");
                   }}
                 >
@@ -957,6 +998,18 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         .join(" · ")}
                     </small>
                   </span>
+                  {s.pid === queued && (
+                    <button
+                      className="primary switch"
+                      title="Shift+Enter"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        switchNow();
+                      }}
+                    >
+                      {t.switchNow}
+                    </button>
+                  )}
                   {!stage && (
                     <button
                       className="icon ghost rm"
@@ -968,10 +1021,11 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                           message: t.confirmRemoveSong.replace("{name}", p?.name ?? ""),
                           action: t.remove,
                           run: () =>
+                            (queued === s.pid && setQueued(null),
                             edit((d) => {
                               const songs = d.songs.filter((x) => x.pid !== s.pid);
                               return { ...d, songs, current: d.current === s.pid ? (songs[Math.min(i, songs.length - 1)]?.pid ?? null) : d.current };
-                            }),
+                            })),
                         });
                       }}
                     >

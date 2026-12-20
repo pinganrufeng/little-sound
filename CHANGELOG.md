@@ -8,6 +8,31 @@ Newest first.
 
 ---
 
+## 1.4.1 · 2026-12-20: pick the next song without stopping the music
+
+**Why:** 顾平安: "clicking on a song in project mode should not stop the current
+song playing until I click switch to this song." On stage, a click in the set list
+must never cut the band off.
+
+**What we found / decided**
+- Before, clicking a song (or ← →, or Enter in the search box) stopped playback and
+  opened the song at once. Fine at rehearsal, dangerous at a gig.
+- While a song plays, a pick now only *lines up* the next song. When nothing is
+  playing, a click still opens the song straight away, as before.
+
+**What changed**
+- While playing: clicking a song, ← →, or Enter in the search marks it "Up next"
+  (dashed highlight in the list). The current song keeps playing.
+- An "Up next" bar above the transport, and a button on the song in the list:
+  **Switch to this song** (Shift+Enter). Cancel or Esc drops the pick.
+- The lined-up song loads in the background right away, so the switch is instant.
+  After switching, the new song waits at its start; Space plays it (with count-in).
+- In stage view the "Up next" bar takes the place of the usual "Next →" line.
+- Tested in the browser: song keeps playing after a click and after ←, Shift+Enter
+  switches, a click while stopped opens the song directly.
+
+---
+
 ## 1.4.0 · 2026-12-20: songs start on the first beat, count-in into the song, clearer grid
 
 **Why:** 顾平安, after trying 1.3: some songs begin with silence, so playing (and the

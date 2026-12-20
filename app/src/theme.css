@@ -1310,3 +1310,23 @@ button.cue {
   pointer-events: none;
   border-radius: inherit;
 }
+.queued-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px dashed var(--accent);
+}
+.queued-bar .small {
+  font-size: 12px;
+}
+.setlist li.queued {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.setlist .switch {
+  padding: 4px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}

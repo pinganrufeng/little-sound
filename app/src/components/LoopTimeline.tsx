@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LoopDef } from "../api";
 import Waveform from "./Waveform";
 
@@ -160,7 +160,17 @@ export default function LoopTimeline(p: Props) {
     setDrag(null);
   };
 
-  const onWheel = (e: React.WheelEvent) => {
+  // React's wheel listener is passive, so Ctrl+wheel (and touchpad pinch) would
+  // zoom the whole window instead of the waveform: listen natively instead
+  const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const f = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener("wheel", f, { passive: false });
+    return () => el.removeEventListener("wheel", f);
+  }, []);
+  const onWheel = (e: WheelEvent) => {
     const r = box.current!.getBoundingClientRect();
     const f = a + ((e.clientX - r.left) / r.width) * (b - a); // song fraction under the mouse
     if (e.ctrlKey || e.metaKey || !e.shiftKey) {
@@ -179,11 +189,12 @@ export default function LoopTimeline(p: Props) {
       p.onView([na, na + w]);
     }
   };
+  wheelRef.current = onWheel;
 
   const lanes = p.showLoops ? Math.max(1, p.loops.length) : 0;
 
   return (
-    <div className="timeline" ref={box} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setDrag(null)} onWheel={onWheel}>
+    <div className="timeline" ref={box} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setDrag(null)}>
       <div
         className="ruler"
         onPointerDown={(e) => {

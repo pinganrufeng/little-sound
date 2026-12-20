@@ -458,6 +458,20 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     if (n) pickSong(n.pid);
   };
 
+  // zoom the waveform around the playhead (buttons and + / − keys)
+  const zoomBy = (k: number) => {
+    setZoomBars(k > 1 && (view[1] - view[0]) * k >= 0.999 ? 0 : -1);
+    setView(([a, b]) => {
+      const w = Math.max(1 / 256, Math.min(1, (b - a) * k));
+      if (w >= 0.999) return [0, 1];
+      const pl = player.current;
+      const f = pl && pl.duration ? Math.min(1, Math.max(0, pl.position() / pl.duration)) : 0;
+      const c = f >= a && f <= b ? f : (a + b) / 2;
+      const na = Math.max(0, Math.min(1 - w, c - ((c - a) / (b - a)) * w));
+      return [na, na + w];
+    });
+  };
+
   // ---- keyboard ----
   useEffect(() => {
     if (!active) return;
@@ -477,6 +491,8 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if (e.key === "Escape" && queued) return e.preventDefault(), setQueued(null);
       if (e.key === "ArrowRight") return e.preventDefault(), step(1);
       if (e.key === "ArrowLeft") return e.preventDefault(), step(-1);
+      if (e.key === "+" || e.key === "=") return e.preventDefault(), zoomBy(0.5);
+      if (e.key === "-" || e.key === "_") return e.preventDefault(), zoomBy(2);
       if (e.key.toLowerCase() === "l" && song) return editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }));
       if (/^[1-9]$/.test(e.key) && pl) {
         seeked.current = true;
@@ -789,6 +805,12 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                       </button>
                     )}
                     <div className="spacer" />
+                    <button className="icon" title={`${t.zoomOut} (−)`} aria-label={t.zoomOut} onClick={() => zoomBy(2)} disabled={view[1] - view[0] >= 0.999}>
+                      −
+                    </button>
+                    <button className="icon" title={`${t.zoomIn} (+)`} aria-label={t.zoomIn} onClick={() => zoomBy(0.5)}>
+                      +
+                    </button>
                     <select
                       aria-label={t.zoom}
                       title={t.zoom}
@@ -803,6 +825,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         setView([a0, a0 + w]);
                       }}
                     >
+                      {zoomBars === -1 && <option value={-1}>{t.zoom}…</option>}
                       <option value={0}>{t.zoomAll}</option>
                       {grid && [32, 16, 8, 4, 2].map((b) => (
                         <option key={b} value={b}>

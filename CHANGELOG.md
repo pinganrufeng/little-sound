@@ -8,6 +8,27 @@ Newest first.
 
 ---
 
+## 1.4.4 · 2026-12-20: zooming the waveform is easy to find
+
+**Why:** 顾平安: "Why can't I zoom the audio?"
+
+**What we found**
+- In Project mode, zoom only worked with Ctrl + mouse wheel (or a touchpad pinch)
+  or the "Whole song / N bars" menu, and nothing on screen said so. The bar menu
+  is only filled in when the song has a beat grid.
+- React registers wheel listeners as passive, so Ctrl+wheel could not stop the
+  window itself from zooming at the same time.
+
+**What changed**
+- **− / +** zoom buttons beside the zoom menu (they work with or without a beat
+  grid), and the **+ / −** keys. Zoom centres on the playhead.
+- The waveform's wheel listener is now non-passive: Ctrl+wheel and touchpad pinch
+  zoom only the waveform, around the mouse.
+- Tested in the browser at 1366×768: Ctrl+wheel, the + button and the − key all
+  zoom and unzoom.
+
+---
+
 ## 1.4.3 · 2026-12-20: Live mode pauses on the next bar line
 
 **Why:** asked "should a live pause stop at once or on the next bar line?",

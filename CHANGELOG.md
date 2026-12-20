@@ -8,6 +8,32 @@ Newest first.
 
 ---
 
+## 1.4.2 · 2026-12-20: Design mode and Live mode
+
+**Why:** 顾平安: there should be two kinds of pause. While designing a song (as a
+producer would), Play should always start again from the beginning of the loop
+being worked on. Only live should Play carry on from where it was paused: "more
+smooth, for ease and flow without mistakes."
+
+**What we found / decided**
+- Project mode already had two views (Edit view / Stage view). Tying the two pause
+  behaviours to them keeps one switch instead of two things to forget at a gig.
+- FL Studio's habit is the model: in design, Play returns to where you started.
+  Here the "anchor" is the loop the playhead is in, because loops are what you
+  work on.
+
+**What changed**
+- The view button is now a switch: **✎ Design | ● Live** (设计 | 演出).
+- Design: after a pause, Play goes back to the start of the loop you paused in.
+  Paused outside every loop: back to where you last pressed Play. If you put the
+  playhead somewhere on purpose (click on the ruler, ⏮, a loop number, keys 1–9,
+  opening a song), Play starts from there.
+- Live (the stage view): Play carries on from the pause, as before.
+- Tested in the browser: Design went back to the loop start (0.57 s) after a pause
+  at 0.68 s; Live resumed from 2.30 s.
+
+---
+
 ## 1.4.1 · 2026-12-20: pick the next song without stopping the music
 
 **Why:** 顾平安: "clicking on a song in project mode should not stop the current

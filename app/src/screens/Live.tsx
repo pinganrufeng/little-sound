@@ -154,6 +154,10 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   // while a song plays, picking another one only lines it up; "Switch" opens it
   const [queued, setQueued] = useState<string | null>(null);
   const queuedRef = useRef<string | null>(null);
+  // Design mode: Play goes back to the loop you're working on (or where you last
+  // pressed Play). Live mode: Play carries on from where you paused.
+  const playFrom = useRef<number | null>(null); // player seconds where the last play began
+  const seeked = useRef(true); // the playhead was put somewhere on purpose since the last pause
   queuedRef.current = queued;
   const findBox = useRef<HTMLInputElement>(null);
   const undo = useRef<LiveSet[]>([]);
@@ -409,12 +413,24 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     if (pl.playing) pl.pause();
     else {
       if (nowPlaying?.playing) songPlayer.current?.toggle(); // one thing plays at a time
-      await pl.play();
+      let from = pl.position();
+      if (!stage && !seeked.current && song) {
+        const r = curRatio.current;
+        const at = from * r; // song seconds
+        const l = song.loopsOn ? song.loops.find((x) => at >= x.start - 0.02 && at < x.end) : undefined;
+        if (l) from = l.start / r;
+        else if (playFrom.current != null) from = playFrom.current;
+      }
+      seeked.current = false;
+      playFrom.current = from;
+      await pl.play(from);
     }
     setTick((x) => x + 1);
   };
   const openSong = (pid: string) => {
     player.current?.stop();
+    seeked.current = true;
+    playFrom.current = null;
     setQueued(null);
     setDoc((d) => (d ? { ...d, current: pid } : d)); // not an undo step
   };
@@ -460,6 +476,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if (e.key === "ArrowLeft") return e.preventDefault(), step(-1);
       if (e.key.toLowerCase() === "l" && song) return editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }));
       if (/^[1-9]$/.test(e.key) && pl) {
+        seeked.current = true;
         pl.jumpToLoop(+e.key - 1);
         setTick((x) => x + 1);
       }
@@ -578,9 +595,14 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
         <button title={t.prepareSetHelp} onClick={prepareAll} disabled={!!preparing}>
           {preparing ? (preparing.done < preparing.total ? `${t.preparing} ${preparing.done}/${preparing.total}` : `✓ ${t.prepared}`) : t.prepareSet}
         </button>
-        <button className={stage ? "primary" : ""} onClick={() => setStage(!stage)}>
-          {stage ? t.editView : t.stage}
-        </button>
+        <div className="seg" role="group" aria-label={t.modeLabel}>
+          <button className={!stage ? "on" : ""} aria-pressed={!stage} title={t.designModeHelp} onClick={() => setStage(false)}>
+            ✎ {t.designMode}
+          </button>
+          <button className={stage ? "on" : ""} aria-pressed={stage} title={t.liveModeHelp} onClick={() => setStage(true)}>
+            ● {t.liveMode}
+          </button>
+        </div>
       </div>
       {err && (
         <div className="error-text" onClick={() => setErr(null)} style={{ cursor: "pointer" }}>
@@ -655,7 +677,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                     <svg width="18" height="18" viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11a1 1 0 0 0 1.5.86l9-5.5a1 1 0 0 0 0-1.72l-9-5.5A1 1 0 0 0 3 1.5z" /></svg>
                   )}
                 </button>
-                <button className="icon" onClick={() => (pl?.seek(pl.startAt), setTick((x) => x + 1))} title={t.stop} aria-label={t.stop}>
+                <button className="icon" onClick={() => ((seeked.current = true), pl?.seek(pl.startAt), setTick((x) => x + 1))} title={t.stop} aria-label={t.stop}>
                   ⏮
                 </button>
                 <button className="icon" onClick={() => step(-1)} disabled={idx <= 0} title={`${t.prev} (←)`} aria-label={t.prev}>
@@ -803,7 +825,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   active={pl?.loopsOn ? pl.active : -1}
                   view={view}
                   onView={setView}
-                  onSeek={(s) => (pl?.seek(s / curRatio.current), setTick((x) => x + 1))}
+                  onSeek={(s) => ((seeked.current = true), pl?.seek(s / curRatio.current), setTick((x) => x + 1))}
                   onLoops={(loops, live) => editSong(song.pid, (s) => ({ ...s, loops }), !live)}
                   onCreate={addLoop}
                   showLoops={song.loopsOn}
@@ -816,7 +838,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   {song.loops.length === 0 && <div className="muted">{t.noLoops}</div>}
                   {song.loops.map((l, i) => (
                     <div key={l.id} className={`loop-row ${pl?.active === i ? "active" : ""}`} style={{ ["--loop" as string]: l.color }}>
-                      <button className="num" title={`${i + 1} — ${t.loopN.replace("{n}", String(i + 1))}`} onClick={() => (pl?.jumpToLoop(i), setTick((x) => x + 1))}>
+                      <button className="num" title={`${i + 1} — ${t.loopN.replace("{n}", String(i + 1))}`} onClick={() => ((seeked.current = true), pl?.jumpToLoop(i), setTick((x) => x + 1))}>
                         {i + 1}
                       </button>
                       <span className="range">

@@ -122,6 +122,8 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const [view, setView] = useState<[number, number]>([0, 1]);
   const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [find, setFind] = useState(""); // search the songs: jump to any song, not only the next
+  const findBox = useRef<HTMLInputElement>(null);
   const undo = useRef<LiveSet[]>([]);
   const redo = useRef<LiveSet[]>([]);
   const dragStart = useRef<LiveSet | null>(null);
@@ -375,7 +377,9 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       const pl = player.current;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) return e.preventDefault(), doUndo();
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) return e.preventDefault(), doRedo();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") return e.preventDefault(), findBox.current?.focus();
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "/") return e.preventDefault(), findBox.current?.focus();
       if (e.code === "Space") return e.preventDefault(), toggle();
       if (e.key === "Enter") return e.preventDefault(), pl?.cue(), setTick((x) => x + 1);
       if (e.key === "ArrowRight") return e.preventDefault(), step(1);
@@ -425,6 +429,13 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   })();
   const loopNow = pl && pl.loopsOn && pl.active >= 0 ? song?.loops[pl.active] : undefined;
   const next = doc.songs[idx + 1];
+
+  const matches = (s: LiveSong) => {
+    const q = find.trim().toLowerCase();
+    if (!q) return true;
+    const p = projects[s.pid];
+    return [p?.name, p?.key, transposeKey(p?.key ?? null, s.semitones), s.notes, String(s.bpm ?? p?.bpm ?? "")].some((x) => x && x.toLowerCase().includes(q));
+  };
 
   const addLoop = (start: number, end: number) => {
     if (!song) return;
@@ -803,14 +814,36 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
               </button>
             )}
           </div>
+          <input
+            ref={findBox}
+            type="search"
+            className="find"
+            placeholder={t.findSong}
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setFind("");
+                e.currentTarget.blur();
+              }
+              if (e.key === "Enter") {
+                const hit = doc.songs.find((s) => matches(s));
+                if (hit) openSong(hit.pid);
+                setFind("");
+                e.currentTarget.blur();
+              }
+            }}
+            aria-label={t.findSong}
+          />
           <ol>
             {doc.songs.map((s, i) => {
               const p = projects[s.pid];
+              if (!matches(s)) return null;
               return (
                 <li
                   key={s.pid}
                   className={s.pid === doc.current ? "current" : ""}
-                  draggable={!stage}
+                  draggable={!stage && !find}
                   onDragStart={(e) => e.dataTransfer.setData("text/x-song", String(i))}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
@@ -823,7 +856,10 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                       return { ...d, songs };
                     });
                   }}
-                  onClick={() => s.pid !== doc.current && openSong(s.pid)}
+                  onClick={() => {
+                    if (s.pid !== doc.current) openSong(s.pid);
+                    setFind("");
+                  }}
                 >
                   <span className="n">{i + 1}</span>
                   <span className="nm">

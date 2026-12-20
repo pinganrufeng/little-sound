@@ -8,6 +8,17 @@ Newest first.
 
 ---
 
+## 1.3.1 · 2026-12-20: find any song in a project
+
+**Why:** 顾平安: on stage you may not follow the set order, so you should be able
+to search for a song instead of stepping through the list.
+
+**What changed**
+- A search box above the song list in Project mode. Ctrl+F (or /) jumps to it,
+  typing filters by name, key, BPM or notes, Enter opens the first match, Esc
+  clears. The song numbers stay as in the set, and dragging to reorder is paused
+  while a search is on.
+
 ## 1.3.0 · 2026-12-20: Project mode for playing live
 
 **Why:** 顾平安 is playing piano with a singer for three days at Sinomart from

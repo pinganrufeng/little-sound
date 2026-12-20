@@ -8,6 +8,24 @@ Newest first.
 
 ---
 
+## 1.4.3 · 2026-12-20: Live mode pauses on the next bar line
+
+**Why:** asked "should a live pause stop at once or on the next bar line?",
+顾平安 chose the bar line: "so whether I come too early or too close it still
+ends or pauses well."
+
+**What changed**
+- Live mode: Space (or the play button) waits for the next bar line, fades over
+  the last 30 ms, and pauses exactly on the bar. The button pulses while it waits.
+  Press again before the bar to cancel and keep playing. Play then carries on
+  from that bar line.
+- Design mode still pauses at once (you're editing, not performing). Songs with no
+  beat grid also pause at once.
+- Tested in the browser at 102 BPM: presses at 1.66 s and 5.21 s paused at
+  2.353 s and 7.059 s, exactly bars 1 and 3 (1.000 and 3.000 bars).
+
+---
+
 ## 1.4.2 · 2026-12-20: Design mode and Live mode
 
 **Why:** 顾平安: there should be two kinds of pause. While designing a song (as a

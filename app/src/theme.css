@@ -1347,3 +1347,11 @@ button.cue {
   background: var(--accent);
   color: #fff;
 }
+button.icon.big.pausing {
+  animation: pausing 0.4s ease-in-out infinite alternate;
+}
+@keyframes pausing {
+  to {
+    opacity: 0.45;
+  }
+}

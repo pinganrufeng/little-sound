@@ -269,8 +269,53 @@ export class LivePlayer {
     this.onChange?.();
   }
 
+  /** ctx time a bar-line pause will happen, or null */
+  pauseAt: number | null = null;
+  private pauseTimer: number | null = null;
+
+  /** Pause on the next bar line (live): a short fade into the bar line, then stop
+   *  there, so a late or early press still ends cleanly. Call again to cancel. */
+  pauseAtBar() {
+    if (!this.playing) return;
+    if (this.pauseAt !== null) return this.cancelPause();
+    const at = this.nextBarTime();
+    const span = this.spanAt(at - 1e-4);
+    const pos = span ? span.from + (at - span.at) : this.position();
+    const g = this.fadeGain.gain;
+    const fadeFrom = Math.max(this.ctx.currentTime, at - 0.03);
+    g.cancelScheduledValues(this.ctx.currentTime);
+    g.setValueAtTime(1, fadeFrom);
+    g.linearRampToValueAtTime(0, at);
+    this.pauseAt = at;
+    this.pauseTimer = window.setTimeout(() => {
+      this.pauseTimer = null;
+      this.pauseAt = null;
+      if (!this.playing) return;
+      this.stop(false);
+      this.paused = pos;
+      g.cancelScheduledValues(this.ctx.currentTime);
+      g.setValueAtTime(1, this.ctx.currentTime);
+      this.onChange?.();
+    }, Math.max(0, (at - this.ctx.currentTime) * 1000 + 15));
+    this.onChange?.();
+  }
+
+  cancelPause() {
+    if (this.pauseTimer !== null) window.clearTimeout(this.pauseTimer);
+    this.pauseTimer = null;
+    if (this.pauseAt === null) return;
+    this.pauseAt = null;
+    const g = this.fadeGain.gain;
+    g.cancelScheduledValues(this.ctx.currentTime);
+    g.setValueAtTime(1, this.ctx.currentTime);
+    this.onChange?.();
+  }
+
   /** Stop everything scheduled. */
   stop(resetPos = true) {
+    if (this.pauseTimer !== null) window.clearTimeout(this.pauseTimer);
+    this.pauseTimer = null;
+    this.pauseAt = null;
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
     for (const s of this.spans) this.kill(s, this.ctx.currentTime);

@@ -410,8 +410,11 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const toggle = async () => {
     const pl = player.current;
     if (!pl || loading || !pl.ids.length) return;
-    if (pl.playing) pl.pause();
-    else {
+    if (pl.playing) {
+      // live: stop on the next bar line, so an early or late press still ends cleanly
+      if (stage && grid) pl.pauseAtBar();
+      else pl.pause();
+    } else {
       if (nowPlaying?.playing) songPlayer.current?.toggle(); // one thing plays at a time
       let from = pl.position();
       if (!stage && !seeked.current && song) {
@@ -670,7 +673,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                 </div>
               )}
               <div className="transport card">
-                <button className="icon primary big" onClick={toggle} disabled={!!loading} aria-label={playing ? t.pause : t.play} title={`${playing ? t.pause : t.play} (Space)`}>
+                <button className={`icon primary big ${pl?.pauseAt != null ? "pausing" : ""}`} onClick={toggle} disabled={!!loading} aria-label={playing ? t.pause : t.play} title={`${playing ? t.pause : t.play} (Space)`}>
                   {playing ? (
                     <svg width="18" height="18" viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="1" width="3.6" height="12" rx="1" /><rect x="8.4" y="1" width="3.6" height="12" rx="1" /></svg>
                   ) : (

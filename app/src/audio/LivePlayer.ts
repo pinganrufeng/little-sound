@@ -54,6 +54,11 @@ export class LivePlayer {
   private metroGain: GainNode;
   private channels = new Map<string, Channel>();
   duration = 0;
+  /** where the song starts and stops (audio seconds): the first beat and the last sound */
+  startAt = 0;
+  endAt = Infinity;
+  /** count-in: clicks before the music, ctx times (for the 4·3·2·1 on screen) */
+  countTimes: number[] = [];
   loops: LiveLoop[] = [];
   loopsOn = true;
   playing = false;
@@ -75,7 +80,7 @@ export class LivePlayer {
   onChange: (() => void) | null = null;
   // metronome
   metro = { on: false, period: 0.5, offset: 0, beatsPerBar: 4, volume: 0.8 };
-  countIn = false;
+  countIn = 0; // beats of count-in: 0, 4 or 8
   private clickedUntil = 0; // ctx time up to which clicks are scheduled
   private clicks: { osc: OscillatorNode; t: number }[] = [];
 
@@ -104,6 +109,8 @@ export class LivePlayer {
       this.duration = Math.max(this.duration, buffer.duration);
     }
     this.paused = 0;
+    this.startAt = 0;
+    this.endAt = Infinity;
     this.applyLevels();
   }
 
@@ -219,8 +226,8 @@ export class LivePlayer {
   async play(from?: number, resetLoops = true, allowCountIn = true) {
     if (this.ctx.state === "suspended") await this.ctx.resume();
     this.stop(false);
-    const pos = Math.max(0, Math.min(from ?? this.paused, this.duration));
-    const start = pos >= this.duration - 0.01 ? 0 : pos;
+    const pos = Math.max(0, Math.min(from ?? this.paused, this.stopAt));
+    const start = pos >= this.stopAt - 0.01 ? this.startAt : pos;
     if (resetLoops) {
       this.active = this.pickActive(start);
       this.passes = 0;
@@ -229,11 +236,22 @@ export class LivePlayer {
     this.fadeGain.gain.cancelScheduledValues(this.ctx.currentTime);
     this.fadeGain.gain.setValueAtTime(1, this.ctx.currentTime);
     let at = this.ctx.currentTime + 0.05;
-    if (allowCountIn && this.countIn && this.metro.period > 0) {
-      // one bar of clicks before the music
-      const n = this.metro.beatsPerBar;
-      for (let i = 0; i < n; i++) this.click(at + i * this.metro.period, i === 0, true);
-      at += n * this.metro.period;
+    this.countTimes = [];
+    if (allowCountIn && this.countIn > 0 && this.metro.period > 0) {
+      // n clicks in tempo, the last one a beat before the song's next beat, so
+      // the count leads straight into the music even from the middle of a song
+      const { period, offset } = this.metro;
+      const n = this.countIn;
+      const beat = offset + Math.ceil((start - offset) / period - 1e-6) * period; // next beat at or after start
+      const lead = beat - start; // music before that beat
+      at = this.ctx.currentTime + 0.05 + n * period - lead;
+      if (at < this.ctx.currentTime + 0.05) at += period;
+      const beatAt = at + lead;
+      for (let i = 0; i < n; i++) {
+        const t = beatAt - (n - i) * period;
+        this.countTimes.push(t);
+        this.click(t, i % this.metro.beatsPerBar === 0, true);
+      }
     }
     this.cursor = { pos: start, at };
     this.pendingPass = false;
@@ -263,8 +281,23 @@ export class LivePlayer {
     if (resetPos) this.paused = 0;
   }
 
+  /** where the song stops: its end marker, or the end of the audio */
+  get stopAt(): number {
+    return Math.min(this.endAt, this.duration);
+  }
+
+  /** the count-in number to show now (n … 1), or 0 */
+  countNow(): number {
+    const now = this.ctx.currentTime;
+    const n = this.countTimes.length;
+    if (!this.playing || !n || now >= this.countTimes[n - 1] + this.metro.period) return 0;
+    let k = 0;
+    while (k < n && this.countTimes[k] <= now + 0.02) k++;
+    return k === 0 ? 0 : n - k + 1;
+  }
+
   seek(pos: number) {
-    pos = Math.max(0, Math.min(pos, this.duration));
+    pos = Math.max(0, Math.min(pos, this.stopAt));
     if (!this.playing) {
       this.paused = pos;
       this.active = this.pickActive(pos);
@@ -314,11 +347,10 @@ export class LivePlayer {
     this.spans = this.spans.filter((s) => s.at + (s.to - s.from) > now - 0.5);
     this.plan();
     this.scheduleClicks(now + 0.15);
-    if (!this.pendingPass && this.cursor.pos >= this.duration - 0.001 && now >= this.cursor.at) {
+    if (!this.pendingPass && this.cursor.pos >= this.stopAt - 0.001 && now >= this.cursor.at) {
       this.playing = false;
-      this.paused = this.duration;
       this.stop(false);
-      this.paused = this.duration;
+      this.paused = this.startAt; // ready to play the song again from its start
       this.onEnded?.();
       this.onChange?.();
     }
@@ -392,7 +424,7 @@ export class LivePlayer {
         continue;
       }
       const { pos, at } = this.cursor;
-      if (pos >= this.duration - 0.001) break;
+      if (pos >= this.stopAt - 0.001) break;
       if (loop && pos < loop.end - 0.001) {
         if (loop.fade > 0 && this.fadeStop === null) this.startFade(at + Math.max(0, loop.start - pos), loop.fade);
         this.addSpan(pos, loop.end, at);
@@ -400,8 +432,8 @@ export class LivePlayer {
         this.pendingPass = true;
       } else {
         // past the active loop, or none left: play to the end of the song
-        this.addSpan(pos, this.duration, at);
-        this.cursor = { pos: this.duration, at: at + (this.duration - pos) };
+        this.addSpan(pos, this.stopAt, at);
+        this.cursor = { pos: this.stopAt, at: at + (this.stopAt - pos) };
       }
     }
   }
@@ -433,6 +465,7 @@ export class LivePlayer {
   }
 
   private addSpan(from: number, to: number, at: number) {
+    to = Math.min(to, this.stopAt);
     if (to - from <= 0.0005) return;
     const span: Span = { from, to, at, loop: this.active, sources: [], gains: [] };
     for (const ch of this.channels.values()) {

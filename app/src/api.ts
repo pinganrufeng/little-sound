@@ -143,7 +143,9 @@ export interface LiveSong {
   snap: "bar" | "beat" | "1/2" | "1/4" | "off";
   loops: LoopDef[];
   loopsOn: boolean;
-  countIn: boolean;
+  countIn: number | boolean; // beats: 0, 4 or 8 (true = 4, from 1.3)
+  start?: number | null; // where the song starts (song seconds); null = found automatically
+  end?: number | null; // where it stops; null = after the last sound
   metronome: boolean;
   mix: Record<string, { volume: number; mute: boolean; solo: boolean }>;
   notes: string;

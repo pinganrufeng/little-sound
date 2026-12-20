@@ -1237,3 +1237,76 @@ button.cue {
   width: 100%;
   box-sizing: border-box;
 }
+.tl-tools .sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+  margin: 0 4px;
+}
+.countin-pick {
+  gap: 6px;
+}
+.timeline .marker {
+  position: absolute;
+  bottom: 0;
+  height: 13px;
+  width: 16px;
+  margin-left: -8px;
+  font-size: 11px !important;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #160632;
+  background: var(--c-drums);
+  border-radius: 6px;
+  cursor: ew-resize;
+  z-index: 2;
+}
+.timeline .marker.auto {
+  opacity: 0.75;
+}
+.timeline .gridlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.timeline .gl {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.timeline .gl.bar {
+  background: color-mix(in srgb, var(--text) 32%, transparent);
+}
+.timeline .gl.beat {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.timeline .gl.sub {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.timeline .outside {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.35) 0 6px, rgba(0, 0, 0, 0.2) 6px 12px);
+  pointer-events: none;
+}
+.timeline-card {
+  position: relative;
+}
+.countin-big {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 120px;
+  font-weight: 700;
+  color: var(--text);
+  text-shadow: 0 0 40px var(--accent);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  z-index: 10;
+  pointer-events: none;
+  border-radius: inherit;
+}

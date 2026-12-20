@@ -24,9 +24,36 @@ function transposeKey(key: string | null, st: number): string | null {
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+const countBeats = (c: number | boolean | undefined) => (c === true ? 4 : typeof c === "number" ? c : 0);
+
+/** Where the music really starts (snapped back to its beat) and stops, from the stem peaks. */
+function autoBounds(pk: Record<string, number[]> | undefined, stems: string[], duration: number, grid: Grid | null) {
+  const ids = stems.filter((s) => pk?.[s]?.length);
+  if (!pk || !ids.length || !duration) return { start: 0, end: duration };
+  const n = pk[ids[0]].length;
+  const mix = new Array(n).fill(0);
+  for (const s of ids) for (let i = 0; i < n; i++) mix[i] = Math.max(mix[i], pk[s][i] || 0);
+  const top = Math.max(...mix);
+  if (top <= 0) return { start: 0, end: duration };
+  const thr = Math.max(0.004, top * 0.04);
+  let i0 = mix.findIndex((v) => v > thr);
+  let i1 = n - 1;
+  while (i1 > 0 && mix[i1] <= thr) i1--;
+  if (i0 < 0) i0 = 0;
+  const t0 = (i0 / n) * duration;
+  const t1 = Math.min(duration, ((i1 + 1) / n) * duration + 0.4);
+  let start = Math.max(0, t0 - 0.02);
+  if (grid) {
+    // the beat at (or just before) the first sound: a pickup note is kept, silence is not
+    const period = 60 / grid.bpm;
+    const b = grid.offset + Math.floor((t0 + 0.06 - grid.offset) / period) * period;
+    start = Math.max(0, b);
+  }
+  return { start: start < 0.15 ? 0 : start, end: t1 > duration - 0.3 ? duration : t1 };
+}
 
 function newSong(pid: string): LiveSong {
-  return { pid, bpm: null, semitones: 0, beatsPerBar: 4, snap: "bar", loops: [], loopsOn: true, countIn: false, metronome: false, mix: {}, notes: "" };
+  return { pid, bpm: null, semitones: 0, beatsPerBar: 4, snap: "bar", loops: [], loopsOn: true, countIn: 0, metronome: false, start: null, end: null, mix: {}, notes: "" };
 }
 
 /** Each song's decoded audio, kept for the open song and the next one. */
@@ -120,6 +147,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const [grids, setGrids] = useState<Record<string, Grid | null>>({});
   const [peaks, setPeaks] = useState<Record<string, Record<string, number[]>>>({});
   const [view, setView] = useState<[number, number]>([0, 1]);
+  const [zoomBars, setZoomBars] = useState(0); // 0 = whole song
   const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [find, setFind] = useState(""); // search the songs: jump to any song, not only the next
@@ -200,7 +228,15 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
 
   const song = doc?.songs.find((s) => s.pid === doc.current) ?? null;
   const proj = song ? projects[song.pid] : undefined;
-  const grid = song ? grids[song.pid] : null;
+  const rawGrid = song ? grids[song.pid] : null; // tempo + the phase of the beats
+  const autoB = useMemo(
+    () => (song && proj ? autoBounds(peaks[song.pid], proj.status === "done" ? playStems(proj) : [], proj.info.duration, rawGrid ?? null) : { start: 0, end: 0 }),
+    [song?.pid, proj, peaks, rawGrid], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const startT = song?.start ?? autoB.start; // song seconds
+  const endT = song?.end ?? autoB.end;
+  // bar 1 begins where the song starts
+  const grid: Grid | null = rawGrid ? { bpm: rawGrid.bpm, offset: startT } : null;
   const idx = doc && song ? doc.songs.indexOf(song) : -1;
 
   // ---- audio for a song at its tempo and key ----
@@ -286,6 +322,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
           pl.setSong(loaded.buffers, proj.stem_gain ?? {}, levels(song, proj));
           pl.setLoops(toLoops(song, r), song.loopsOn);
           setView([0, 1]);
+          setZoomBars(0);
         }
         curRatio.current = r;
         loadedKey.current = curKey;
@@ -320,10 +357,23 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     const pl = player.current;
     if (!pl || !song) return;
     const r = curRatio.current;
-    pl.countIn = song.countIn && !!grid;
+    pl.countIn = grid ? countBeats(song.countIn) : 0;
     if (grid) pl.setMetronome(song.metronome, 60 / grid.bpm / r, grid.offset / r, song.beatsPerBar);
     else pl.setMetronome(false, 0.5, 0, 4);
-  }, [song?.metronome, song?.countIn, song?.beatsPerBar, grid, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [song?.metronome, song?.countIn, song?.beatsPerBar, grid?.bpm, grid?.offset, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // start and end markers
+  useEffect(() => {
+    const pl = player.current;
+    if (!pl || !song || loading) return;
+    const r = curRatio.current;
+    const was = pl.startAt;
+    pl.startAt = startT / r;
+    pl.endAt = endT >= (proj?.info.duration ?? Infinity) - 0.01 ? Infinity : endT / r;
+    // not played yet (still at the old start): sit on the new start
+    if (!pl.playing && Math.abs(pl.position() - was) < 0.01) pl.seek(pl.startAt);
+    setTick((x) => x + 1);
+  }, [startT, endT, loading, song?.pid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // playhead
   const playing = player.current?.playing ?? false;
@@ -429,6 +479,16 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   })();
   const loopNow = pl && pl.loopsOn && pl.active >= 0 ? song?.loops[pl.active] : undefined;
   const next = doc.songs[idx + 1];
+
+  // zoomed in and playing: keep the playhead in view, a page at a time
+  if (playing && duration && view[1] - view[0] < 0.999) {
+    const f = pos / duration;
+    const w = view[1] - view[0];
+    if (f > view[1] - w * 0.08 || f < view[0]) {
+      const a0 = Math.max(0, Math.min(1 - w, f - w * 0.1));
+      if (Math.abs(a0 - view[0]) > 1e-4) queueMicrotask(() => setView([a0, a0 + w]));
+    }
+  }
 
   const matches = (s: LiveSong) => {
     const q = find.trim().toLowerCase();
@@ -554,7 +614,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                     <svg width="18" height="18" viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11a1 1 0 0 0 1.5.86l9-5.5a1 1 0 0 0 0-1.72l-9-5.5A1 1 0 0 0 3 1.5z" /></svg>
                   )}
                 </button>
-                <button className="icon" onClick={() => (pl?.seek(0), setTick((x) => x + 1))} title={t.stop} aria-label={t.stop}>
+                <button className="icon" onClick={() => (pl?.seek(pl.startAt), setTick((x) => x + 1))} title={t.stop} aria-label={t.stop}>
                   ⏮
                 </button>
                 <button className="icon" onClick={() => step(-1)} disabled={idx <= 0} title={`${t.prev} (←)`} aria-label={t.prev}>
@@ -588,9 +648,14 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         <circle cx="10.6" cy="5.8" r="1" fill="currentColor" stroke="none" />
                       </svg>
                     </button>
-                    <button className={song.countIn ? "on" : ""} title={t.countInHelp} onClick={() => editSong(song.pid, (s) => ({ ...s, countIn: !s.countIn }))}>
-                      {t.countIn}
-                    </button>
+                    <label className="row countin-pick" title={t.countInHelp}>
+                      <span className="muted">{t.countIn}</span>
+                      <select value={countBeats(song.countIn)} onChange={(e) => editSong(song.pid, (s) => ({ ...s, countIn: +e.target.value }))}>
+                        <option value={0}>{t.snapOff}</option>
+                        <option value={4}>4</option>
+                        <option value={8}>8</option>
+                      </select>
+                    </label>
                     <TempoSongBox song={song} grid={grid} busy={!!loading} onCommit={(v) => editSong(song.pid, (s) => ({ ...s, bpm: Math.abs(v - grid.bpm) < 0.05 ? null : v }))} t={t} />
                   </>
                 )}
@@ -609,6 +674,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
               </div>
 
               <div className="card timeline-card">
+                {(pl?.countNow() ?? 0) > 0 && <div className="countin-big">{pl!.countNow()}</div>}
                 {!stage && (
                   <div className="row tl-tools">
                     <button className={song.loopsOn ? "on" : ""} onClick={() => editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }))} title="L">
@@ -644,24 +710,40 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         </select>
                       </>
                     )}
+                    <span className="sep" />
+                    <button title={t.setStartHelp} onClick={() => editSong(song.pid, (s) => ({ ...s, start: Math.min(snapTime(pos, rawGrid ?? null, 1, song.snap === "off" ? "off" : "beat"), endT - 0.5) }))}>
+                      ⇤ {t.setStart}
+                    </button>
+                    <button title={t.setEndHelp} onClick={() => editSong(song.pid, (s) => ({ ...s, end: Math.max(pos, startT + 0.5) }))}>
+                      {t.setEnd} ⇥
+                    </button>
+                    {(song.start != null || song.end != null) && (
+                      <button className="ghost" title={t.autoBoundsHelp} onClick={() => editSong(song.pid, (s) => ({ ...s, start: null, end: null }))}>
+                        ↺ {t.autoBounds}
+                      </button>
+                    )}
                     <div className="spacer" />
-                    <button className="icon" title="−" onClick={() => setView(([a, b]) => [Math.max(0, a - (b - a) / 2), Math.min(1, b + (b - a) / 2)])} disabled={view[1] - view[0] >= 0.999}>
-                      −
-                    </button>
-                    <button
-                      className="icon"
-                      title="+"
-                      onClick={() =>
-                        setView(([a, b]) => {
-                          const w = Math.max(1 / 128, (b - a) / 2);
-                          const c = duration ? Math.min(Math.max(pos / duration, a), b) : (a + b) / 2;
-                          const na = Math.max(0, Math.min(1 - w, c - w / 2));
-                          return [na, na + w];
-                        })
-                      }
+                    <select
+                      aria-label={t.zoom}
+                      title={t.zoom}
+                      value={zoomBars}
+                      onChange={(e) => {
+                        const bars = +e.target.value;
+                        setZoomBars(bars);
+                        if (!bars || !grid || !duration) return setView([0, 1]);
+                        const w = Math.min(1, (bars * song.beatsPerBar * 60) / grid.bpm / duration);
+                        const c = Math.max(startT, pos);
+                        const a0 = Math.max(0, Math.min(1 - w, (c - (w * duration) / 8) / duration));
+                        setView([a0, a0 + w]);
+                      }}
                     >
-                      +
-                    </button>
+                      <option value={0}>{t.zoomAll}</option>
+                      {grid && [32, 16, 8, 4, 2].map((b) => (
+                        <option key={b} value={b}>
+                          {t.zoomBars.replace("{n}", String(b))}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
                 <LoopTimeline
@@ -671,6 +753,11 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   grid={grid}
                   beatsPerBar={song.beatsPerBar}
                   snap={song.snap}
+                  startT={startT}
+                  endT={endT}
+                  autoStart={song.start == null}
+                  autoEnd={song.end == null}
+                  onBounds={(b, live) => editSong(song.pid, (s) => ({ ...s, ...b }), !live)}
                   loops={song.loops}
                   active={pl?.loopsOn ? pl.active : -1}
                   view={view}

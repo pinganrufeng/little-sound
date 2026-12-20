@@ -46,10 +46,17 @@ interface Props {
   onLoops: (loops: LoopDef[], live: boolean) => void;
   onCreate: (start: number, end: number) => void;
   showLoops: boolean;
+  /** where the song starts and stops (song seconds) */
+  startT: number;
+  endT: number;
+  autoStart: boolean;
+  autoEnd: boolean;
+  onBounds: (b: { start?: number; end?: number }, live: boolean) => void;
 }
 
 type Drag =
   | { kind: "create"; x0: number; t0: number; t1: number }
+  | { kind: "mstart" | "mend"; moved: boolean }
   | { kind: "move" | "start" | "end"; id: string; x0: number; orig: LoopDef; moved: boolean };
 
 const LANE = 18;
@@ -67,25 +74,40 @@ export default function LoopTimeline(p: Props) {
   const pct = (t: number) => `${((t / p.duration - a) / (b - a)) * 100}%`;
   const snap = (t: number) => Math.max(0, Math.min(p.duration, snapTime(t, p.grid, p.beatsPerBar, p.snap)));
 
-  // ruler ticks: bars, and beats when there's room
+  // ruler ticks and grid lines: bars always (thinned out when crowded), beats and
+  // the snap subdivision when there's room
   const ticks: { t: number; label?: string; major: boolean }[] = [];
+  const lines: { t: number; kind: "bar" | "beat" | "sub" }[] = [];
   if (p.grid && p.duration > 0) {
     const beat = 60 / p.grid.bpm;
     const bar = beat * p.beatsPerBar;
     const width = box.current?.clientWidth ?? 900;
     const pxPerBar = (bar / span) * width;
+    const pxPerBeat = pxPerBar / p.beatsPerBar;
     const every = pxPerBar > 40 ? 1 : pxPerBar > 20 ? 2 : pxPerBar > 10 ? 4 : pxPerBar > 5 ? 8 : 16;
+    const subdiv = p.snap === "1/4" ? 4 : p.snap === "1/2" ? 2 : 1;
     const t0 = a * p.duration;
     const t1 = b * p.duration;
     const k0 = Math.floor((t0 - p.grid.offset) / bar);
     const k1 = Math.ceil((t1 - p.grid.offset) / bar);
     for (let k = k0; k <= k1; k++) {
       const t = p.grid.offset + k * bar;
-      if (t >= t0 && t <= t1 && k % every === 0) ticks.push({ t, label: `${k + 1}`, major: true });
-      if (pxPerBar > 60)
-        for (let j = 1; j < p.beatsPerBar; j++) {
-          const tb = t + j * beat;
-          if (tb >= t0 && tb <= t1) ticks.push({ t: tb, major: false });
+      if (t >= t0 && t <= t1 && k % every === 0) {
+        ticks.push({ t, label: `${k + 1}`, major: true });
+        lines.push({ t, kind: "bar" });
+      }
+      if (pxPerBeat >= 7)
+        for (let j = 0; j < p.beatsPerBar; j++) {
+          for (let q = 0; q < subdiv; q++) {
+            if (j === 0 && q === 0) continue;
+            if (q > 0 && pxPerBeat / subdiv < 6) continue;
+            const tb = t + (j + q / subdiv) * beat;
+            if (tb < t0 || tb > t1) continue;
+            if (q === 0) {
+              ticks.push({ t: tb, major: false });
+              lines.push({ t: tb, kind: "beat" });
+            } else lines.push({ t: tb, kind: "sub" });
+          }
         }
     }
   }
@@ -97,6 +119,14 @@ export default function LoopTimeline(p: Props) {
       setDrag({ ...drag, t1: snap(t) });
       return;
     }
+    if (drag.kind === "mstart" || drag.kind === "mend") {
+      const v = p.snap === "off" ? t : snapTime(t, p.grid, 1, "beat"); // markers snap to beats
+      if (drag.kind === "mstart") p.onBounds({ start: Math.max(0, Math.min(v, p.endT - 0.5)) }, true);
+      else p.onBounds({ end: Math.min(p.duration, Math.max(v, p.startT + 0.5)) }, true);
+      if (!drag.moved) setDrag({ ...drag, moved: true });
+      return;
+    }
+    if (drag.kind !== "move" && drag.kind !== "start" && drag.kind !== "end") return;
     if (Math.abs(e.clientX - drag.x0) < 3 && !drag.moved) return;
     const o = drag.orig;
     const dt = t - x2t(drag.x0);
@@ -124,6 +154,8 @@ export default function LoopTimeline(p: Props) {
       const en = Math.max(drag.t0, drag.t1);
       if (en - s > 0.05) p.onCreate(s, en);
       else p.onSeek(x2t(e.clientX));
+    } else if (drag.kind === "mstart" || drag.kind === "mend") {
+      if (drag.moved) p.onBounds({}, false);
     } else if (drag.moved) p.onLoops(p.loops, false);
     setDrag(null);
   };
@@ -165,6 +197,24 @@ export default function LoopTimeline(p: Props) {
             {k.label && <span>{k.label}</span>}
           </div>
         ))}
+        {(["mstart", "mend"] as const).map((k) => {
+          const t = k === "mstart" ? p.startT : p.endT;
+          if (t < a * p.duration - 0.01 || t > b * p.duration + 0.01) return null;
+          return (
+            <div
+              key={k}
+              className={`marker ${k} ${(k === "mstart" ? p.autoStart : p.autoEnd) ? "auto" : ""}`}
+              style={{ left: pct(t) }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                (e.currentTarget.parentElement!.parentElement as HTMLDivElement).setPointerCapture(e.pointerId);
+                setDrag({ kind: k, moved: false });
+              }}
+            >
+              {k === "mstart" ? "⇤" : "⇥"}
+            </div>
+          );
+        })}
         {drag?.kind === "create" && Math.abs(drag.t1 - drag.t0) > 0.01 && (
           <div className="creating" style={{ left: pct(Math.min(drag.t0, drag.t1)), width: `${(Math.abs(drag.t1 - drag.t0) / span) * 100}%` }} />
         )}
@@ -195,6 +245,13 @@ export default function LoopTimeline(p: Props) {
         </div>
       )}
       <div className="wave-area">
+        <div className="gridlines">
+          {lines.map((l, i) => (
+            <div key={i} className={`gl ${l.kind}`} style={{ left: pct(l.t) }} />
+          ))}
+        </div>
+        <div className="outside" style={{ left: 0, width: `max(0%, ${pct(p.startT)})` }} />
+        <div className="outside" style={{ left: pct(p.endT), right: 0 }} />
         <Waveform className="wave big" peaks={p.peaks} color="var(--accent)" position={p.duration ? p.position / p.duration : 0} view={p.view} onSeek={(f) => p.onSeek(f * p.duration)} />
         {p.showLoops &&
           p.loops.map((l, i) => (

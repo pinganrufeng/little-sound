@@ -8,6 +8,43 @@ Newest first.
 
 ---
 
+## 1.4.0 · 2026-12-20: songs start on the first beat, count-in into the song, clearer grid
+
+**Why:** 顾平安, after trying 1.3: some songs begin with silence, so playing (and the
+count-in) started before the music. The count-in should lead into the song's
+first beat, 4 or 8 clicks. Loops were hard to place on a 1-bar grid without seeing
+the beats inside each bar. Also: the guitar/piano split (htdemucs_6s) "was
+hearable but still a mix of everything": electric piano mixed with piano, the
+guitar mostly reverb.
+
+**What we found / decided**
+- The detected beat grid only gave the *phase* of the beats (first beat modulo one
+  beat), not where the music begins. The stem peaks (6,000 points per song) show
+  the first and last real sound; the start is the beat at, or just before, the
+  first sound (so a pickup note is kept and silence is cut).
+- The weak guitar/piano split is a known limit of htdemucs_6s. The best open model
+  found (BS-RoFormer-SW, community, licence unknown) would take roughly 1–2 hours
+  per song on the stage laptop. Decision: gig features first; a cleaner splitter
+  (and electric piano on its own, if any open model can do it) after the gig.
+
+**What changed**
+- **Start and end markers** (⇤ ⇥ on the ruler), found automatically and snapped to
+  the beat. Play and ⏮ start at the start marker, the song stops at the end marker,
+  and **bar 1 begins at the start**. "Start here" / "End here" set them at the
+  playhead; drag the flags to fine-tune; "Auto start/end" goes back to the found ones.
+  Silence outside them is shaded.
+- **Count-in: Off / 4 / 8 beats**, in the song's tempo. The clicks are placed so the
+  last one falls one beat before the music's next beat, also when starting in the
+  middle of a song. A big 4 · 3 · 2 · 1 shows on screen.
+- **Grid lines through the waveform:** bars strong, beats lighter, and ½ or ¼ lines
+  when that snap is chosen, whenever there is room to see them. Beat ticks on the
+  ruler too.
+- **Zoom presets:** whole song, 32, 16, 8, 4 or 2 bars. When zoomed in, the view
+  follows the playhead a page at a time.
+- Tested in the browser: a song with 3.3 s of silence opens at 3.28 s (its first
+  beat), and the count-in reads 4, 3, 2, 1 at the song's tempo (0.59 s per beat at
+  102 BPM) before the music.
+
 ## 1.3.1 · 2026-12-20: find any song in a project
 
 **Why:** 顾平安: on stage you may not follow the set order, so you should be able
@@ -228,6 +265,7 @@ Added during planning:
 - ~~Home subtitle "Let's cook" (中文: 开整！)~~ done in 1.3.0
 - ~~About: remove "No account, no uploads."~~ done in 1.3.0
 - A few colour themes, each with touches of purple.
+- A cleaner guitar/piano splitter, and electric piano (EP) as its own part if an open model can do it (after the gig, decided 2026-12-20).
 - Every delete asks "Are you sure?" first, in a proper dialog with the usual warning ("This can't be undone") and a red Delete button. Today two deletes use a plain system pop-up with no warning, and removing a song from the queue has no question at all.
 
 - **V3:** Sample and Reference workspaces.

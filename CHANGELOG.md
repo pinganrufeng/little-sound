@@ -53,6 +53,10 @@ grid lines." And: "Do not destroy what we have… just make it better."
   labels guessed, auto-align found −250 ms, Apply, Reset; grid 16 per bar: 8 + 16 lines
   at 2 bars, none at whole song), and again song switching, Design/Live, bar-line
   pause and zoom. CI smoke test now also imports stems and moves one.
+- Build: the first 1.5.0 build passed every test but could not store the installer:
+  GitHub's Actions storage was full (16 installers of 470–800 MB kept for 90 days).
+  From now on each version is published as a **GitHub Release** (repo → Releases,
+  e.g. v1.5.0), which has no such limit; the Actions copy is kept 3 days only.
 
 ---
 

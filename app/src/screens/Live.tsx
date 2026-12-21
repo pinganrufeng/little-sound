@@ -154,6 +154,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   // while a song plays, picking another one only lines it up; "Switch" opens it
   const [queued, setQueued] = useState<string | null>(null);
   const queuedRef = useRef<string | null>(null);
+  const [moving, setMoving] = useState<string | null>(null); // song being moved in the list (double-click)
   // Design mode: Play goes back to the loop you're working on (or where you last
   // pressed Play). Live mode: Play carries on from where you paused.
   const playFrom = useRef<number | null>(null); // player seconds where the last play began
@@ -472,6 +473,17 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     });
   };
 
+  // move a song up or down the set list
+  const moveSong = (pid: string, d: number) =>
+    edit((doc) => {
+      const songs = [...doc.songs];
+      const i = songs.findIndex((s) => s.pid === pid);
+      const j = i + d;
+      if (i < 0 || j < 0 || j >= songs.length) return doc;
+      [songs[i], songs[j]] = [songs[j], songs[i]];
+      return { ...doc, songs };
+    });
+
   // ---- keyboard ----
   useEffect(() => {
     if (!active) return;
@@ -483,6 +495,11 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) return e.preventDefault(), doUndo();
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) return e.preventDefault(), doRedo();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") return e.preventDefault(), findBox.current?.focus();
+      if (moving) {
+        if (e.key === "ArrowUp") return e.preventDefault(), moveSong(moving, -1);
+        if (e.key === "ArrowDown") return e.preventDefault(), moveSong(moving, 1);
+        if (e.key === "Enter" || e.key === "Escape") return e.preventDefault(), setMoving(null);
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "/") return e.preventDefault(), findBox.current?.focus();
       if (e.code === "Space") return e.preventDefault(), toggle();
@@ -706,7 +723,12 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   <svg width="16" height="14" viewBox="0 0 16 14" fill="currentColor"><path d="M1 1.5v11L8 7zM8 1.5v11L15 7z" /></svg>
                 </button>
                 <div className={`loop-status ${loopNow ? "on" : ""}`} style={loopNow ? { ["--loop" as string]: loopNow.color } : undefined}>
-                  {loopNow && <b>{t.loopN.replace("{n}", String((pl?.active ?? 0) + 1))}</b>} <span>{passText()}</span>
+                  {loopNow && (
+                    <b>
+                      {t.loopN.replace("{n}", String((pl?.active ?? 0) + 1))}
+                      {loopNow.name ? ` · ${loopNow.name}` : ""}
+                    </b>
+                  )} <span>{passText()}</span>
                 </div>
                 {loopNow && (
                   <button className="cue" onClick={() => (pl?.cue(), setTick((x) => x + 1))} title="Enter">
@@ -867,6 +889,16 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                       <button className="num" title={`${i + 1} — ${t.loopN.replace("{n}", String(i + 1))}`} onClick={() => ((seeked.current = true), pl?.jumpToLoop(i), setTick((x) => x + 1))}>
                         {i + 1}
                       </button>
+                      <input
+                        className="loop-name"
+                        placeholder={t.loopNamePh}
+                        aria-label={t.loopName}
+                        maxLength={24}
+                        value={l.name ?? ""}
+                        onBlur={() => editSong(song.pid, (s) => s)} // one undo step for the whole name
+                        onChange={(e) => editSong(song.pid, (s) => ({ ...s, loops: s.loops.map((x) => (x.id === l.id ? { ...x, name: e.target.value } : x)) }), false)}
+                        onKeyDown={(e) => (e.key === "Enter" || e.key === "Escape") && e.currentTarget.blur()}
+                      />
                       <span className="range">
                         {barLabel(l.start, grid, song.beatsPerBar)} → {barLabel(l.end, grid, song.beatsPerBar)}
                       </span>
@@ -1018,7 +1050,9 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
               return (
                 <li
                   key={s.pid}
-                  className={s.pid === doc.current ? "current" : s.pid === queued ? "queued" : ""}
+                  className={[s.pid === doc.current ? "current" : s.pid === queued ? "queued" : "", s.pid === moving ? "moving" : ""].join(" ")}
+                  title={stage ? undefined : t.moveSongHelp}
+                  onDoubleClick={() => !stage && !find && setMoving(moving === s.pid ? null : s.pid)}
                   draggable={!stage && !find}
                   onDragStart={(e) => e.dataTransfer.setData("text/x-song", String(i))}
                   onDragOver={(e) => e.preventDefault()}
@@ -1046,7 +1080,20 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         .join(" · ")}
                     </small>
                   </span>
-                  {s.pid === queued && (
+                  {s.pid === moving && (
+                    <span className="mover" onClick={(e) => e.stopPropagation()}>
+                      <button className="icon" title={`${t.moveUp} (↑)`} aria-label={t.moveUp} disabled={i === 0} onClick={() => moveSong(s.pid, -1)}>
+                        ▲
+                      </button>
+                      <button className="icon" title={`${t.moveDown} (↓)`} aria-label={t.moveDown} disabled={i === doc.songs.length - 1} onClick={() => moveSong(s.pid, 1)}>
+                        ▼
+                      </button>
+                      <button className="primary done" title="Enter" onClick={() => setMoving(null)}>
+                        ✓
+                      </button>
+                    </span>
+                  )}
+                  {s.pid === queued && s.pid !== moving && (
                     <button
                       className="primary switch"
                       title="Shift+Enter"

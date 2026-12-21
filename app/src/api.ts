@@ -133,6 +133,7 @@ export interface LoopDef {
   repeats: number; // 0 = vamp: until you press Enter
   fade: number; // seconds; 0 = no fade-out
   color: string;
+  name?: string; // e.g. "Chorus", "Vamp"; shown with the number
 }
 
 export interface LiveSong {

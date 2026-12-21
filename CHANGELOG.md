@@ -8,6 +8,30 @@ Newest first.
 
 ---
 
+## 1.4.5 · 2026-12-21: move songs in the set list, name your loops
+
+**Why:** 顾平安: "I should be able to double press a song and move it forward on a
+song list. Also I should be able to name a loop."
+
+**What we found**
+- Songs could already be dragged, but dragging is fiddly on a laptop touchpad, and
+  nothing showed that it was possible.
+- Loops only had numbers. A name such as "Chorus" or "Vamp" is easier to read on
+  stage than "Loop 3".
+
+**What changed**
+- Double-click a song in the set list: it gets an outline and **▲ ▼ ✓** buttons.
+  Move it with the buttons or the ↑ ↓ keys; Enter, Esc or ✓ finishes. Each step
+  can be undone (Ctrl+Z). Dragging still works. (Design mode only, so the live
+  list can't be changed by accident.)
+- Each loop has a name box in the loop list (up to 24 characters). The name shows
+  on the loop's lane above the waveform and in the loop status ("Loop 2 · Chorus").
+  A whole name is one undo step. Old sets without names still load.
+- Tested in the browser: a song moved from 4th to 1st with ↑ ↑ and ▲; a loop named
+  "Chorus" showed on its lane and was saved in the set file.
+
+---
+
 ## 1.4.4 · 2026-12-20: zooming the waveform is easy to find
 
 **Why:** 顾平安: "Why can't I zoom the audio?"

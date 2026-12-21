@@ -246,10 +246,13 @@ export default function LoopTimeline(p: Props) {
                 setDrag({ kind, id: l.id, x0: e.clientX, orig: l, moved: false });
               }}
               onDoubleClick={() => p.onSeek(l.start)}
-              title={`${i + 1}: ${barLabel(l.start, p.grid, p.beatsPerBar)} → ${barLabel(l.end, p.grid, p.beatsPerBar)}`}
+              title={`${i + 1}${l.name ? ` ${l.name}` : ""}: ${barLabel(l.start, p.grid, p.beatsPerBar)} → ${barLabel(l.end, p.grid, p.beatsPerBar)}`}
             >
               <span className="h l" />
-              <b>{i + 1}</b>
+              <b>
+                {i + 1}
+                {l.name ? ` ${l.name}` : ""}
+              </b>
               <span className="h r" />
             </div>
           ))}

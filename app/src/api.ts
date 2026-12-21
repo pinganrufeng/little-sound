@@ -60,8 +60,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const fileUrl = (path: string) => `${base}/api/file?path=${encodeURIComponent(path)}&t=${encodeURIComponent(token)}`;
 export const liveUrl = (pid: string, stem: string, idx: number) => `${base}/api/projects/${pid}/live/${stem}/${idx}?t=${encodeURIComponent(token)}`;
-export const audioUrl = (pid: string, stem: string, bpm?: number | null, semitones = 0) =>
-  `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}${bpm ? `&bpm=${bpm}` : ""}${semitones ? `&st=${semitones}` : ""}`;
+export const audioUrl = (pid: string, stem: string, bpm?: number | null, semitones = 0, rev = 0) =>
+  `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}${bpm ? `&bpm=${bpm}` : ""}${semitones ? `&st=${semitones}` : ""}${rev ? `&v=${rev}` : ""}`;
 
 // ---------- types ----------
 export interface AudioInfo {
@@ -108,7 +108,13 @@ export interface Project {
   info: AudioInfo;
   bpm: number | null;
   key: string | null;
-  stems: { id: string; parent: string | null }[];
+  stems: StemInfo[];
+  /** "own": made from your own stem files, not split */
+  kind?: "own";
+  /** your own stems moved in time: seconds, + = later */
+  stem_shift?: Record<string, number>;
+  /** bumps when a stem's audio changes */
+  rev?: number;
   status: "processing" | "done" | "error";
   error?: string;
   backend: string | null;
@@ -117,6 +123,31 @@ export interface Project {
   source_removed?: boolean;
   /** stems stored turned down to fit: play them back this much louder */
   stem_gain?: Record<string, number>;
+}
+
+export interface StemInfo {
+  id: string;
+  parent: string | null;
+  label?: string; // your own stems: the name you gave it
+  color?: string | null;
+  file?: string;
+}
+
+/** A stem's name: the one you gave it, or the built-in one (Vocals, Drums…). */
+export function stemLabel(p: Project | undefined | null, id: string, t: object): string {
+  return p?.stems.find((s) => s.id === id)?.label ?? (t as Record<string, string>)[id] ?? id;
+}
+
+/** A stem's colour: the one picked for it, or the built-in one. */
+export function stemColor(p: Project | undefined | null, id: string): string {
+  return p?.stems.find((s) => s.id === id)?.color || `var(--c-${id}, ${OWN_COLORS[hash(id) % OWN_COLORS.length]})`;
+}
+
+export const OWN_COLORS = ["#ff7eb6", "#ffb35c", "#5cc8ff", "#6ee7b7", "#b9a3ff", "#ff9f7a", "#f6e05e", "#7aa2ff", "#e879f9", "#94a3b8"];
+function hash(s: string) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
 }
 
 /** The stems to play: a stem split further is replaced by its parts. */
@@ -142,6 +173,7 @@ export interface LiveSong {
   semitones: number;
   beatsPerBar: number;
   snap: "bar" | "beat" | "1/2" | "1/4" | "off";
+  gridLines?: number; // lines per beat (1, 2, 4); unset: follow the snap
   loops: LoopDef[];
   loopsOn: boolean;
   countIn: number | boolean; // beats: 0, 4 or 8 (true = 4, from 1.3)
@@ -229,6 +261,16 @@ export const api = {
   setTempo: (id: string, bpm: number | null, semitones = 0) =>
     req<{ bpm: number | null; semitones: number; ratio: number }>("POST", `/api/projects/${id}/tempo`, { bpm, semitones }),
   splitInstrumental: (id: string) => req<Job>("POST", `/api/projects/${id}/split-instrumental`),
+  ownStemFile: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    return req<OwnStemFile>("POST", "/api/own-stems/upload", fd).then((x) => [x]);
+  },
+  ownStemPath: (path: string) => req<OwnStemFile[]>("POST", "/api/own-stems/path", { path }),
+  ownSong: (name: string, stems: { id: string; label: string; color: string | null }[]) => req<Project>("POST", "/api/own-stems/song", { name, stems }),
+  shiftStem: (id: string, stem: string, seconds: number) => req<Project>("POST", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/shift`, { seconds }),
+  alignStem: (id: string, stem: string, ref?: string) =>
+    req<{ shift: number; move: number; confidence: number }>("GET", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/align${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`),
   liveList: () => req<LiveSummary[]>("GET", "/api/live"),
   liveCreate: (name: string) => req<LiveSet>("POST", "/api/live", { name }),
   liveGet: (id: string) => req<LiveSet>("GET", `/api/live/${id}`),
@@ -239,6 +281,12 @@ export const api = {
   clearCache: () => req<Storage>("POST", "/api/storage/clear-cache"),
   keepStemsOnly: () => req<Storage>("POST", "/api/storage/keep-stems-only"),
 };
+
+export interface OwnStemFile {
+  id: string;
+  file: string;
+  duration: number;
+}
 
 // ---------- desktop helpers (no-ops in a normal browser) ----------
 const AUDIO_EXT = ["mp3", "wav", "flac", "aif", "aiff", "aac", "m4a", "ogg", "oga", "opus", "wma", "alac", "caf", "mp4", "mov", "mkv", "webm"];

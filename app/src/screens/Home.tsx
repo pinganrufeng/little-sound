@@ -3,6 +3,7 @@ import { useApp } from "../App";
 import Confirm from "../components/Confirm";
 import { api, isSupported, isTauri, onNativeDrop, pickFiles, type ImportItem, type Job } from "../api";
 import Waveform from "../components/Waveform";
+import OwnStemsDialog from "../components/OwnStemsDialog";
 import { formatEta, formatTime, type Strings } from "../i18n";
 
 const ACTIVE = ["queued", "decoding", "separating", "saving"];
@@ -13,6 +14,8 @@ export default function Home() {
   const [reading, setReading] = useState<string[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
+  const [own, setOwn] = useState(false); // "Import my stems" dialog
+  const ownDrop = useRef<((paths: string[]) => void) | null>(null);
 
   const addFiles = async (files: (File | string)[]) => {
     for (const f of files) {
@@ -35,7 +38,7 @@ export default function Home() {
 
   useEffect(() => {
     let off = () => {};
-    onNativeDrop((paths) => addFiles(paths), setHover).then((u) => (off = u));
+    onNativeDrop((paths) => (ownDrop.current ? ownDrop.current(paths) : addFiles(paths)), (on) => !ownDrop.current && setHover(on)).then((u) => (off = u));
     return () => off();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -98,6 +101,10 @@ export default function Home() {
         </button>
         <div className="muted" style={{ marginTop: 14, fontSize: 12 }}>
           {t.dropFormats}
+        </div>
+        <div className="own-entry">
+          <button onClick={() => setOwn(true)}>⇪ {t.ownStemsButton}</button>
+          <span className="muted">{t.ownStemsButtonDesc}</span>
         </div>
         <input
           ref={input}
@@ -165,6 +172,16 @@ export default function Home() {
             <JobRow key={j.id} job={j} t={t} lang={lang} onOpen={() => go({ name: "project", id: j.project_id })} onCancel={() => api.cancelJob(j.id).then(refreshJobs)} onRetry={() => api.retry(j.project_id).then(refreshJobs).catch((e) => setErrors((er) => [...er, e.message]))} />
           ))}
         </div>
+      )}
+      {own && (
+        <OwnStemsDialog
+          dropRef={ownDrop}
+          onClose={() => setOwn(false)}
+          onDone={(p) => {
+            setOwn(false);
+            go({ name: "project", id: p.id });
+          }}
+        />
       )}
     </div>
   );

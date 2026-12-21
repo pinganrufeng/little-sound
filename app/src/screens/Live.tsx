@@ -2,7 +2,7 @@
 // key, loops and stem levels. Songs list on the right; the open song in the middle.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../App";
-import { api, audioUrl, playStems, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
+import { api, audioUrl, playStems, stemColor, stemLabel, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
 import { LivePlayer, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
 import Confirm from "../components/Confirm";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
@@ -249,7 +249,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const idx = doc && song ? doc.songs.indexOf(song) : -1;
 
   // ---- audio for a song at its tempo and key ----
-  const audioKey = (s: LiveSong, p: Project) => `${s.pid}|${s.bpm ?? ""}|${s.semitones}|${playStems(p).join(",")}`;
+  const audioKey = (s: LiveSong, p: Project) => `${s.pid}|${s.bpm ?? ""}|${s.semitones}|${playStems(p).join(",")}|${p.rev ?? 0}`;
 
   const fetchSong = useCallback(
     (s: LiveSong, p: Project): Promise<Loaded> => {
@@ -263,7 +263,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
           const stems = playStems(p);
           const bufs = await Promise.all(
             stems.map(async (st) => {
-              const r = await fetch(audioUrl(s.pid, st, s.bpm, s.semitones));
+              const r = await fetch(audioUrl(s.pid, st, s.bpm, s.semitones, p.rev));
               if (!r.ok) throw new Error(`could not load ${st}`);
               return [st, await ctx.decodeAudioData(await r.arrayBuffer())] as const;
             }),
@@ -800,9 +800,20 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         <select value={song.snap} onChange={(e) => editSong(song.pid, (s) => ({ ...s, snap: e.target.value as Snap }))}>
                           <option value="bar">{t.snapBar}</option>
                           <option value="beat">{t.snapBeat}</option>
-                          <option value="1/2">1/2</option>
-                          <option value="1/4">1/4</option>
+                          <option value="1/2">{t.snapHalf}</option>
+                          <option value="1/4">{t.snapQuarter}</option>
                           <option value="off">{t.snapOff}</option>
+                        </select>
+                        <span className="muted">{t.gridLines}</span>
+                        <select
+                          value={song.gridLines ?? 0}
+                          title={t.gridLinesHelp}
+                          onChange={(e) => editSong(song.pid, (s) => ({ ...s, gridLines: +e.target.value || undefined }))}
+                        >
+                          <option value={0}>{t.gridAuto}</option>
+                          <option value={1}>{t.gridBeats}</option>
+                          <option value={2}>{t.gridPerBar.replace("{n}", String(song.beatsPerBar * 2))}</option>
+                          <option value={4}>{t.gridPerBar.replace("{n}", String(song.beatsPerBar * 4))}</option>
                         </select>
                         <span className="muted">{t.beatsPerBar}</span>
                         <select value={song.beatsPerBar} onChange={(e) => editSong(song.pid, (s) => ({ ...s, beatsPerBar: +e.target.value }))}>
@@ -864,6 +875,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   grid={grid}
                   beatsPerBar={song.beatsPerBar}
                   snap={song.snap}
+                  gridLines={song.gridLines}
                   startT={startT}
                   endT={endT}
                   autoStart={song.start == null}
@@ -954,10 +966,10 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   const l = song.mix[st] ?? { volume: 1, mute: false, solo: false };
                   const on = pl?.audible(st) ?? true;
                   return (
-                    <div key={st} className={`mix-strip ${on ? "" : "silent"}`} style={{ ["--stem-color" as string]: `var(--c-${st})` }}>
+                    <div key={st} className={`mix-strip ${on ? "" : "silent"}`} style={{ ["--stem-color" as string]: stemColor(proj, st) }}>
                       <div className="label">
                         <span className="dot" />
-                        {(t as Record<string, string>)[st] ?? st}
+                        {stemLabel(proj, st, t)}
                       </div>
                       <div className="row" style={{ gap: 4 }}>
                         <button className={`icon ${l.mute ? "on" : ""}`} onClick={() => setMix(st, { mute: !l.mute })} title={t.mute} aria-pressed={l.mute}>

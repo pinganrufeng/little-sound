@@ -73,6 +73,34 @@ try:
     live["songs"] = [{"pid": pid, "loops": [{"id": "a", "start": 1, "end": 3, "repeats": 2, "fade": 0, "color": "#fff"}]}]
     assert call("PUT", f"/api/live/{live['id']}", live)["songs"][0]["pid"] == pid
     assert call("GET", "/api/live")[0]["songs"] == 1
+    # your own stems: the true parts of the test song, the drums exported 0.25 s late
+    import numpy as np
+    import soundfile as sf
+
+    own_dir = os.path.join(work, "own")
+    os.makedirs(own_dir)
+    for f in sorted(os.listdir(work)):
+        if f.startswith("true_") and f.endswith(".wav"):
+            a, sr = sf.read(os.path.join(work, f), dtype="float32", always_2d=True)
+            if "drums" in f:
+                a = np.concatenate([np.zeros((int(0.25 * sr), a.shape[1]), np.float32), a])[: len(a)]
+            sf.write(os.path.join(own_dir, f"CI song – {f[5:-4].title()} – 120BPM.wav"), a, sr, subtype="PCM_24")
+    files = call("POST", "/api/own-stems/path", {"path": own_dir})
+    assert len(files) >= 3, files
+    own = call("POST", "/api/own-stems/song", {"name": "CI own", "stems": [{"id": x["id"], "label": x["file"].split(" – ")[1]} for x in files]})
+    assert own["kind"] == "own" and own["status"] == "done", own
+    drums = next(s["id"] for s in own["stems"] if s["label"] == "Drums")
+    hint = call("GET", f"/api/projects/{own['id']}/stems/{drums}/align")
+    print("own stems:", [s["id"] for s in own["stems"]], "align drums:", hint)
+    # a steady loop repeats every 8th note, so the suggestion may be unsure here; it
+    # must stay within half a beat and say how sure it is
+    assert abs(hint["move"]) <= 0.45 * 60 / own["bpm"] + 0.01 and 0 <= hint["confidence"] <= 1, hint
+    own = call("POST", f"/api/projects/{own['id']}/stems/{drums}/shift", {"seconds": -0.25})
+    assert abs(own["stem_shift"][drums] + 0.25) < 1e-3 and own["rev"] == 1, own.get("stem_shift")
+    own = call("POST", f"/api/projects/{own['id']}/stems/{drums}/shift", {"seconds": 0})
+    assert not own["stem_shift"], own["stem_shift"]
+    out = call("POST", f"/api/projects/{own['id']}/export", {"items": [{"stem": drums, "format": "wav", "bit_depth": 16}], "mode": "folder", "lang": "en", "dest": os.path.join(work, "exports")})
+    assert "Drums" in os.path.basename(out["paths"][0]), out
     expect = os.environ.get("EXPECT_BACKEND")
     assert not expect or j["backend"] == expect, f"ran {j['backend']}, expected {expect}"
     print(f"RESULT: 60 s of audio split in {took:.1f} s ({took / 60:.2f} s per second of audio), backend {j['backend']}")

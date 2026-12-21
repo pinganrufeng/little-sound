@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
-import { api, audioUrl, liveUrl, playStems, type Project } from "../api";
+import { api, audioUrl, liveUrl, playStems, stemColor, stemLabel, type Project } from "../api";
 
 const STEMS = ["vocals", "drums", "bass", "instrumental"];
 import { Mixer, type StemState } from "../audio/Mixer";
@@ -8,6 +8,7 @@ import Waveform from "../components/Waveform";
 import { DownloadAllDialog, DownloadDialog } from "../components/ExportDialogs";
 import { formatTime } from "../i18n";
 import TempoBox from "../components/TempoBox";
+import ShiftPanel from "../components/ShiftPanel";
 
 const METRO_KEY = "littlesound.metronome";
 
@@ -23,6 +24,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   const [zoom, setZoom] = useState<Record<string, number>>({});
   const [download, setDownload] = useState<string | null>(null);
   const [downloadAll, setDownloadAll] = useState(false);
+  const [shiftOpen, setShiftOpen] = useState<string | null>(null); // your own stems: move one in time
   const mixer = useRef<Mixer | null>(null);
   // tempo: the detected grid, the tempo shown in the box, and the tempo the audio is at now
   const [grid, setGrid] = useState<{ bpm: number; offset: number } | null>(null);
@@ -70,7 +72,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
         setProject(p);
         if (p.status !== "done") return;
         setPeaks(await api.peaks(id));
-        await Promise.all(playStems(p).map((s) => m.load(s, audioUrl(id, s), p.stem_gain?.[s] ?? 1)));
+        await Promise.all(playStems(p).map((s) => m.load(s, audioUrl(id, s, undefined, 0, p.rev), p.stem_gain?.[s] ?? 1)));
         const c = carry.current;
         carry.current = null;
         if (c) {
@@ -155,7 +157,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
       const original = Math.abs(v - grid.bpm) < 1e-6;
       if (!original) await api.setTempo(id, v);
       if (seq !== tempoSeq.current) return; // a newer change is on its way
-      const urls = Object.fromEntries(playStems(project).map((s) => [s, audioUrl(id, s, original ? undefined : v)]));
+      const urls = Object.fromEntries(playStems(project).map((s) => [s, audioUrl(id, s, original ? undefined : v, 0, project.rev)]));
       await m.swap(urls, (m.position() * applied) / v);
       setApplied(v);
       setPos(m.position());
@@ -348,11 +350,11 @@ export default function ProjectView({ id, active = true }: { id: string; active?
               const a = Math.max(0, Math.min(1 - 2 * half, center - half));
               const view: [number, number] = z === 1 ? [0, 1] : [a, a + 2 * half];
               return (
-                <div key={stem} className={`stem card ${audible ? "" : "silent"}`} style={{ ["--stem-color" as string]: `var(--c-${stem})` }}>
+                <div key={stem} className={`stem card ${audible ? "" : "silent"}`} style={{ ["--stem-color" as string]: stemColor(project, stem) }}>
                   <div className="controls">
                     <div className="label">
                       <span className="dot" />
-                      {(t as Record<string, string>)[stem] ?? stem}
+                      {stemLabel(project, stem, t)}
                     </div>
                     <div className="row" style={{ gap: 6 }}>
                       <button className={`icon ${st.solo ? "on" : ""}`} onClick={() => set(stem, { solo: !st.solo })} title={t.solo} aria-pressed={st.solo}>
@@ -372,6 +374,17 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                           {instBusy ? `${Math.round((instJob?.progress ?? 0) * 100)}%` : "⑂"}
                         </button>
                       )}
+                      {project.kind === "own" && !live && (
+                        <button
+                          className={`icon ${shiftOpen === stem ? "on" : project.stem_shift?.[stem] ? "on-soft" : ""}`}
+                          title={`${t.shiftTitle}${project.stem_shift?.[stem] ? ` (${Math.round(project.stem_shift[stem] * 1000)} ms)` : ""}`}
+                          aria-label={t.shiftTitle}
+                          aria-pressed={shiftOpen === stem}
+                          onClick={() => setShiftOpen(shiftOpen === stem ? null : stem)}
+                        >
+                          ⇆
+                        </button>
+                      )}
                       <button className="icon" disabled={live} onClick={() => setDownload(stem)} title={t.download} aria-label={t.download}>
                         ⬇
                       </button>
@@ -389,11 +402,11 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                         const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
                         seek((e.clientX - r.left) / r.width);
                       }}>
-                        <div className="ready" style={{ width: `${(ready / duration) * 100}%`, background: `var(--c-${stem})` }} />
+                        <div className="ready" style={{ width: `${(ready / duration) * 100}%`, background: stemColor(project, stem) }} />
                         <div className="head" style={{ left: `${(pos / duration) * 100}%` }} />
                       </div>
                     ) : (
-                    <Waveform className="wave" peaks={peaks[stem] ?? []} color={`var(--c-${stem})`} position={duration ? pos / duration : 0} view={view} onSeek={seek} dim={!audible} />
+                    <Waveform className="wave" peaks={peaks[stem] ?? []} color={stemColor(project, stem)} position={duration ? pos / duration : 0} view={view} onSeek={seek} dim={!audible} />
                     )}
                     <div className="wave-tools">
                       <button className="icon" title={t.zoomOut} onClick={() => setZoom((x) => ({ ...x, [stem]: Math.max(1, z / 2) }))} disabled={z <= 1}>
@@ -404,6 +417,20 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                       </button>
                     </div>
                   </div>
+                  {shiftOpen === stem && project.kind === "own" && (
+                    <ShiftPanel
+                      project={project}
+                      stem={stem}
+                      bpm={grid?.bpm ?? project.bpm}
+                      onShifted={(np) => {
+                        // reload the stems with the moved one, keeping position and levels
+                        const m = mixer.current;
+                        if (m) carry.current = { pos: m.position(), playing: m.playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+                        setProject(np);
+                        setVersion((v) => v + 1);
+                      }}
+                    />
+                  )}
                 </div>
               );
             })}

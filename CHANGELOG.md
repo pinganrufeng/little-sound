@@ -8,6 +8,54 @@ Newest first.
 
 ---
 
+## 1.5.0 · 2026-12-21: import your own stems; 8 or 16 grid lines per bar
+
+**Why:** 顾平安: "You should be able to upload your own stems… you choose between
+separated tracks or you create your own track. You first name your track, then
+import your stems and label them… what if one stem is out of place, shouldn't I be
+able to cut it and move it in time?" Also: "add more vertical lines like in FL… a
+bar of four beats can be divided further into 8 or 16… you can hide those excess
+grid lines." And: "Do not destroy what we have… just make it better."
+
+**What we found / decided**
+- A song made from your own stems can look exactly like a split song to the rest of
+  the app (same folders, FLAC stems, peaks, a mixdown as the "original" for tempo,
+  key and grid). Then Project mode, tempo/key, loops and export work unchanged.
+- "Cut and move" in full is a DAW (Studio mode, later). What a live player needs is
+  smaller: slide a whole stem earlier or later. Done without losing audio: the first
+  move keeps the stem as imported (stems_orig/), every move is made from that copy.
+- Auto-align: cross-correlation of where notes start (5 ms steps, via the FFT) between
+  the stem and the other stems. It finds a stem exported 0.25 s late exactly when the
+  music isn't a strict loop. But music repeats every beat (and every 8th note, with
+  hi-hats), so a stem can match almost as well one step off. On the CI test song (a
+  perfect loop), drums 0.25 s late gave +0.045 s, "not sure". So: it searches only
+  within half a beat, says how sure it is (a second almost-as-good match = unsure),
+  and whole-beat moves are left to the beat buttons and your ears.
+
+**What changed**
+- Home: **Import my stems**. Name the song, add stem files or a whole folder (up to 32),
+  or drop them in. Names are guessed from the file names ("Afrobeat – Kick –
+  102BPM.wav" → "Kick"), colours from the instrument (vocals pink, drums orange, bass
+  blue, keys, guitar, click/guide grey…). Rename, recolour (click the dot) or remove
+  (asks first) before making the song. Different lengths: shorter stems get silence.
+- Songs from your own stems show your names and colours everywhere: the song page,
+  Project mode's mixer, the download dialogs and the exported file names.
+- Song page, own songs only: **⇆ Move in time** on each stem: ⟪ 1 beat, ‹ 10 ms, type
+  any ms, 10 ms ›, 1 beat ⟫, ↺ Reset, and ✦ Auto-align (with all other stems or one
+  stem you pick) that suggests a move and how sure it is; you press Apply.
+  Playback keeps its position and levels after a move.
+- Project mode: new **Grid** menu: Like snap (as before) / Beats only / 8 per bar /
+  16 per bar (in 4/4; follows beats per bar). 8th lines are a bit stronger than 16th
+  lines, and fine lines hide themselves when zoomed out. Snap menu now says "½ beat
+  (1/8)" and "¼ beat (1/16)".
+- Separated songs are untouched: same stems, labels, colours and controls.
+- Tested: engine (create, align, shift, reset, export name), browser (import 5 stems,
+  labels guessed, auto-align found −250 ms, Apply, Reset; grid 16 per bar: 8 + 16 lines
+  at 2 bars, none at whole song), and again song switching, Design/Live, bar-line
+  pause and zoom. CI smoke test now also imports stems and moves one.
+
+---
+
 ## 1.4.5 · 2026-12-21: move songs in the set list, name your loops
 
 **Why:** 顾平安: "I should be able to double press a song and move it forward on a
@@ -380,7 +428,7 @@ Added during planning:
 - ~~About: remove "No account, no uploads."~~ done in 1.3.0
 - A few colour themes, each with touches of purple.
 - A cleaner guitar/piano splitter, and electric piano (EP) as its own part if an open model can do it (after the gig, decided 2026-12-20).
-- **Import your own stems** (idea 2026-12-21, after the gig): new song → "Separate a song" or "Import my stems"; name it, drop in any number of stem files or a whole folder, labels and colours guessed from file names; slide or trim a stem that is out of place, with auto-align by cross-correlation (FFT). Ideas added: click and guide stems sent only to the band's earphones through a USB audio interface; replace one separated stem with your own recording. Full cut/splice editing belongs in Studio mode.
+- **Own stems, next steps** (first version in 1.5.0): trim a stem's start/end; add the full song as a reference so auto-align can match each stem against the mix it came from; click and guide stems sent only to the band's earphones through a USB audio interface; replace one separated stem with your own recording. Full cut/splice editing belongs in Studio mode.
 - Every delete asks "Are you sure?" first, in a proper dialog with the usual warning ("This can't be undone") and a red Delete button. Today two deletes use a plain system pop-up with no warning, and removing a song from the queue has no question at all.
 
 - **V3:** Sample and Reference workspaces.

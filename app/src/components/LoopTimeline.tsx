@@ -37,6 +37,8 @@ interface Props {
   grid: Grid | null;
   beatsPerBar: number;
   snap: Snap;
+  /** grid lines per beat: 1 = beats only, 2 = 8 per 4/4 bar, 4 = 16 per bar; unset: follow the snap */
+  gridLines?: number;
   loops: LoopDef[];
   active: number;
   view: [number, number];
@@ -77,7 +79,7 @@ export default function LoopTimeline(p: Props) {
   // ruler ticks and grid lines: bars always (thinned out when crowded), beats and
   // the snap subdivision when there's room
   const ticks: { t: number; label?: string; major: boolean }[] = [];
-  const lines: { t: number; kind: "bar" | "beat" | "sub" }[] = [];
+  const lines: { t: number; kind: "bar" | "beat" | "sub" | "sub2" }[] = [];
   if (p.grid && p.duration > 0) {
     const beat = 60 / p.grid.bpm;
     const bar = beat * p.beatsPerBar;
@@ -85,7 +87,7 @@ export default function LoopTimeline(p: Props) {
     const pxPerBar = (bar / span) * width;
     const pxPerBeat = pxPerBar / p.beatsPerBar;
     const every = pxPerBar > 40 ? 1 : pxPerBar > 20 ? 2 : pxPerBar > 10 ? 4 : pxPerBar > 5 ? 8 : 16;
-    const subdiv = p.snap === "1/4" ? 4 : p.snap === "1/2" ? 2 : 1;
+    const subdiv = p.gridLines ?? (p.snap === "1/4" ? 4 : p.snap === "1/2" ? 2 : 1);
     const t0 = a * p.duration;
     const t1 = b * p.duration;
     const k0 = Math.floor((t0 - p.grid.offset) / bar);
@@ -100,13 +102,16 @@ export default function LoopTimeline(p: Props) {
         for (let j = 0; j < p.beatsPerBar; j++) {
           for (let q = 0; q < subdiv; q++) {
             if (j === 0 && q === 0) continue;
-            if (q > 0 && pxPerBeat / subdiv < 6) continue;
+            // halves of a beat (8ths in 4/4) are stronger than quarters (16ths);
+            // each shows only when there's room, so zooming out hides them
+            const half = subdiv % 2 === 0 && (q * 2) % subdiv === 0;
+            if (q > 0 && (half ? pxPerBeat / 2 < 6 : pxPerBeat / subdiv < 5)) continue;
             const tb = t + (j + q / subdiv) * beat;
             if (tb < t0 || tb > t1) continue;
             if (q === 0) {
               ticks.push({ t: tb, major: false });
               lines.push({ t: tb, kind: "beat" });
-            } else lines.push({ t: tb, kind: "sub" });
+            } else lines.push({ t: tb, kind: half ? "sub" : "sub2" });
           }
         }
     }

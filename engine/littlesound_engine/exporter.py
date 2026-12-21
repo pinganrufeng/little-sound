@@ -77,7 +77,8 @@ def export(lib: Library, project_id: str, items: list[dict], mode: str, lang: st
         if stem not in known:
             raise ValueError(f"Unknown stem {stem}")
         fmt = ExportFormat.from_dict(item)
-        name = naming.stem_filename(project["name"], stem, out_bpm, out_key, fmt.ext, lang)
+        label = next((x.get("label") for x in project.get("stems", []) if x["id"] == stem), None)  # your own stems
+        name = naming.stem_filename(project["name"], stem, out_bpm, out_key, fmt.ext, lang, label)
         name = naming.unique(lambda n: os.path.exists(os.path.join(work, n)), name)
         dest = os.path.join(work, name)
         audio_io.export(lib.stem_path(project_id, stem), dest, fmt, ratio, semitones, float(gains.get(stem, 1.0)))

@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from . import __version__, analysis, audio_io, device, exporter
+from . import __version__, analysis, audio_io, device, exporter, own_stems
 from .jobs import JobManager, models_status
 from .library import Library
 from .live import LiveStore
@@ -62,11 +62,27 @@ class RevealIn(BaseModel):
     path: str
 
 
+class OwnStemIn(BaseModel):
+    id: str
+    label: str
+    color: str | None = None
+
+
+class OwnSongIn(BaseModel):
+    name: str
+    stems: list[OwnStemIn]
+
+
+class ShiftIn(BaseModel):
+    seconds: float
+
+
 def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     lib = Library(data_dir)
     jobs = JobManager(lib)
     live = LiveStore(lib)
     imports: dict[str, dict] = {}
+    stem_files: dict[str, dict] = {}  # your own stems, waiting to become a song
 
     def _compact_all():
         # songs split before 1.3: 32-bit WAV + preview -> one FLAC per stem (about 4x smaller)
@@ -321,6 +337,64 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         if body.mode not in ("folder", "zip"):
             raise ValueError("mode must be folder or zip")
         return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm, semitones=body.semitones)
+
+    # ---- your own stems ---------------------------------------------------
+    def _stem_file(path: str, original_name: str, temp: bool) -> dict:
+        ext = os.path.splitext(original_name)[1].lower()
+        if ext not in audio_io.INPUT_EXTENSIONS:
+            raise ValueError(f"{original_name}: {ext or 'this file type'} is not supported.")
+        info = audio_io.probe(path)
+        if info.duration <= 0.1:
+            raise ValueError(f"{original_name} is too short.")
+        item = {"id": uuid.uuid4().hex[:10], "path": path, "file": original_name, "duration": info.duration, "temp": temp}
+        stem_files[item["id"]] = item
+        return {k: item[k] for k in ("id", "file", "duration")}
+
+    @app.post("/api/own-stems/upload", dependencies=[api])
+    def own_stem_upload(file: UploadFile = File(...)):
+        name = os.path.basename(file.filename or "audio")
+        dest = os.path.join(lib.incoming_dir, uuid.uuid4().hex[:8] + "_" + name)
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(file.file, out, 1024 * 1024)
+        try:
+            return _stem_file(dest, name, True)
+        except Exception:
+            os.remove(dest)
+            raise
+
+    @app.post("/api/own-stems/path", dependencies=[api])
+    def own_stem_path(body: PathIn):
+        if os.path.isdir(body.path):  # a whole folder: every audio file in it
+            names = sorted(f for f in os.listdir(body.path) if os.path.splitext(f)[1].lower() in audio_io.INPUT_EXTENSIONS)
+            if not names:
+                raise ValueError("No audio files in this folder.")
+            return [_stem_file(os.path.join(body.path, f), f, False) for f in names[: own_stems.MAX_STEMS]]
+        if not os.path.isfile(body.path):
+            raise ValueError("File not found.")
+        return [_stem_file(body.path, os.path.basename(body.path), False)]
+
+    @app.post("/api/own-stems/song", dependencies=[api])
+    def own_stem_song(body: OwnSongIn):
+        items = []
+        for s in body.stems:
+            it = stem_files.get(s.id)
+            if not it:
+                raise KeyError(f"stem file {s.id}")
+            items.append({"path": it["path"], "file": it["file"], "label": s.label.strip() or it["file"], "color": s.color})
+        project = own_stems.create(lib, body.name, items)
+        for s in body.stems:
+            it = stem_files.pop(s.id, None)
+            if it and it["temp"] and os.path.exists(it["path"]):
+                os.remove(it["path"])
+        return project
+
+    @app.post("/api/projects/{pid}/stems/{stem}/shift", dependencies=[api])
+    def shift_stem(pid: str, stem: str, body: ShiftIn):
+        return own_stems.shift(lib, pid, os.path.basename(stem), body.seconds)
+
+    @app.get("/api/projects/{pid}/stems/{stem}/align", dependencies=[api])
+    def align_stem(pid: str, stem: str, ref: str | None = None):
+        return own_stems.suggest_shift(lib, pid, os.path.basename(stem), os.path.basename(ref) if ref else None)
 
     @app.post("/api/projects/{pid}/split-instrumental", dependencies=[api])
     def split_instrumental(pid: str):

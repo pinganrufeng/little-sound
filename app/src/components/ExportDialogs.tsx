@@ -1,16 +1,17 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../App";
-import { api, fileUrl, isTauri, type ExportFormat, type Project } from "../api";
+import { api, fileUrl, isTauri, stemColor, stemLabel, type ExportFormat, type Project } from "../api";
 import type { Strings } from "../i18n";
 
 const FORMATS: ExportFormat["format"][] = ["wav", "aiff", "flac", "mp3", "aac", "ogg"];
 const LOSSLESS = ["wav", "aiff", "flac"];
 const EXT: Record<string, string> = { wav: "wav", aiff: "aiff", flac: "flac", mp3: "mp3", aac: "m4a", ogg: "ogg" };
-const ZH_STEMS: Record<string, string> = { vocals: "人声", drums: "鼓", bass: "贝斯", instrumental: "伴奏" };
-const EN_STEMS: Record<string, string> = { vocals: "Vocals", drums: "Drums", bass: "Bass", instrumental: "Instrumental" };
+const ZH_STEMS: Record<string, string> = { vocals: "人声", drums: "鼓", bass: "贝斯", instrumental: "伴奏", "instrumental-guitar": "吉他", "instrumental-piano": "钢琴", "instrumental-other": "其他乐器" };
+const EN_STEMS: Record<string, string> = { vocals: "Vocals", drums: "Drums", bass: "Bass", instrumental: "Instrumental", "instrumental-guitar": "Guitar", "instrumental-piano": "Piano", "instrumental-other": "Keys & Other" };
 
 export function fileName(p: Project, stem: string, fmt: ExportFormat, lang: string) {
-  const parts = [p.name, (lang === "zh" ? ZH_STEMS : EN_STEMS)[stem] ?? stem];
+  const own = p.stems.find((s) => s.id === stem)?.label;
+  const parts = [p.name, own ?? (lang === "zh" ? ZH_STEMS : EN_STEMS)[stem] ?? stem];
   if (p.bpm) parts.push(`${Math.round(p.bpm)}BPM`);
   if (p.key) parts.push(p.key);
   return parts.join(" – ") + "." + EXT[fmt.format];
@@ -152,7 +153,7 @@ export function DownloadDialog({ project, stem, onClose, bpm }: { project: Proje
     <div className="backdrop" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <h2>
-          ⬇ {t.download} · {t[stem as "vocals"] ?? stem}
+          ⬇ {t.download} · {stemLabel(project, stem, t)}
         </h2>
         <FormatPicker value={fmt} onChange={setFmt} t={t} />
         <TempoNote project={project} bpm={bpm} t={t} />
@@ -230,10 +231,10 @@ export function DownloadAllDialog({ project, onClose, bpm }: { project: Project;
         </div>
         <div className="checklist">
           {stems.map((s) => (
-            <label key={s} className="check-row" style={{ borderLeft: `3px solid var(--c-${s})` }}>
+            <label key={s} className="check-row" style={{ borderLeft: `3px solid ${stemColor(project, s)}` }}>
               <input type="checkbox" checked={checked.has(s)} onChange={() => toggle(s)} />
               <div>
-                <div>{t[s as "vocals"] ?? s}</div>
+                <div>{stemLabel(project, s, t)}</div>
                 <div className="filename">{fileName(bpm ? { ...project, bpm } : project, s, perStem ? fmts[s] : fmt, lang)}</div>
               </div>
               {perStem && <FormatPicker compact value={fmts[s]} onChange={(f) => setFmts((x) => ({ ...x, [s]: { ...f, sample_rate: x[s].sample_rate } }))} t={t} />}

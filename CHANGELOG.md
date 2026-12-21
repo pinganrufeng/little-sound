@@ -380,6 +380,7 @@ Added during planning:
 - ~~About: remove "No account, no uploads."~~ done in 1.3.0
 - A few colour themes, each with touches of purple.
 - A cleaner guitar/piano splitter, and electric piano (EP) as its own part if an open model can do it (after the gig, decided 2026-12-20).
+- **Import your own stems** (idea 2026-12-21, after the gig): new song → "Separate a song" or "Import my stems"; name it, drop in any number of stem files or a whole folder, labels and colours guessed from file names; slide or trim a stem that is out of place, with auto-align by cross-correlation (FFT). Ideas added: click and guide stems sent only to the band's earphones through a USB audio interface; replace one separated stem with your own recording. Full cut/splice editing belongs in Studio mode.
 - Every delete asks "Are you sure?" first, in a proper dialog with the usual warning ("This can't be undone") and a red Delete button. Today two deletes use a plain system pop-up with no warning, and removing a song from the queue has no question at all.
 
 - **V3:** Sample and Reference workspaces.

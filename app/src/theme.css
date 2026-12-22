@@ -1478,3 +1478,12 @@ button.icon.on-soft {
 .shift-panel input[type="number"] {
   padding: 6px 10px;
 }
+.bpm-fix {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.bpm-fix button {
+  padding: 6px 9px;
+  font-size: 13px;
+}

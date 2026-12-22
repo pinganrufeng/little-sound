@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../App";
 import { api, audioUrl, playStems, stemColor, stemLabel, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
-import { LivePlayer, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
+import { LivePlayer, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
 import Confirm from "../components/Confirm";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
 import TempoBox from "../components/TempoBox";
@@ -168,6 +168,16 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const cache = useRef(new Map<string, Promise<Loaded>>());
   const loadedKey = useRef<string | null>(null);
   const openSeq = useRef(0);
+  // count-in / metronome sound, for every song (the audience hears it too)
+  const [clickSound, setClickSound] = useState<ClickSound>(() => (localStorage.getItem("ls.clickSound") as ClickSound) || "click");
+  useEffect(() => {
+    localStorage.setItem("ls.clickSound", clickSound);
+    if (player.current) player.current.sound = clickSound;
+  }, [clickSound]);
+  // tap tempo: T along with the beat
+  const taps = useRef<{ t: number; pos: number | null }[]>([]);
+  const [tapped, setTapped] = useState<{ bpm: number; offset: number | null; n: number } | null>(null);
+  const [fixing, setFixing] = useState(false);
   const curRatio = useRef(1); // tempo ratio of the audio loaded now
   const docRef = useRef<LiveSet | null>(null);
   docRef.current = doc;
@@ -175,6 +185,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   // ---- load ----
   useEffect(() => {
     const p = new LivePlayer();
+    p.sound = clickSound;
     player.current = p;
     if (import.meta.env.DEV) (window as unknown as { __livePlayer: LivePlayer }).__livePlayer = p; // for tests
     p.onChange = () => setTick((x) => x + 1);
@@ -484,6 +495,53 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       return { ...doc, songs };
     });
 
+  // ---- correct the detected tempo (the music doesn't change) ----
+  const fixBpm = async (bpm: number, offset?: number) => {
+    if (!song || !rawGrid) return;
+    const old = rawGrid.bpm;
+    const pid = song.pid;
+    setFixing(true);
+    try {
+      const g = await api.fixGrid(pid, Math.round(bpm * 100) / 100, offset);
+      setGrids((x) => ({ ...x, [pid]: { bpm: g.bpm, offset: g.offset } }));
+      setProjects((x) => (x[pid] ? { ...x, [pid]: { ...x[pid], bpm: g.bpm } } : x));
+      // a changed playing tempo keeps the same speed: scale it with the correction
+      editSong(pid, (s) => ({ ...s, bpm: s.bpm ? Math.round(((s.bpm * g.bpm) / old) * 10) / 10 : null }));
+      setTapped(null);
+      taps.current = [];
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setFixing(false);
+    }
+  };
+  const tap = () => {
+    const pl = player.current;
+    const now = performance.now() / 1000;
+    const r = curRatio.current;
+    const list = taps.current;
+    if (list.length && now - list[list.length - 1].t > 2.5) list.length = 0; // a pause starts a new count
+    list.push({ t: now, pos: pl?.playing ? pl.position() * r : null });
+    if (list.length > 16) list.shift();
+    if (list.length < 4) return setTapped({ bpm: 0, offset: null, n: list.length });
+    const iv = list.slice(1).map((x, i) => x.t - list[i].t).sort((a, b) => a - b);
+    const wall = iv[Math.floor(iv.length / 2)]; // median: one late tap doesn't spoil it
+    const period = wall * r; // in the song's own time (the audio may be playing faster or slower)
+    // where the beats fall: average the taps' phase on a circle (so 0.99 and 0.01 agree)
+    const ps = list.filter((x) => x.pos != null).map((x) => x.pos!);
+    let offset: number | null = null;
+    if (ps.length >= 4) {
+      let c = 0;
+      let sn = 0;
+      for (const p of ps) {
+        c += Math.cos((2 * Math.PI * p) / period);
+        sn += Math.sin((2 * Math.PI * p) / period);
+      }
+      offset = (((Math.atan2(sn, c) / (2 * Math.PI)) * period) % period + period) % period;
+    }
+    setTapped({ bpm: Math.round((600 / period)) / 10, offset, n: list.length });
+  };
+
   // ---- keyboard ----
   useEffect(() => {
     if (!active) return;
@@ -510,6 +568,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if (e.key === "ArrowLeft") return e.preventDefault(), step(-1);
       if (e.key === "+" || e.key === "=") return e.preventDefault(), zoomBy(0.5);
       if (e.key === "-" || e.key === "_") return e.preventDefault(), zoomBy(2);
+      if (e.key.toLowerCase() === "t" && !stage) return e.preventDefault(), tap();
       if (e.key.toLowerCase() === "l" && song) return editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }));
       if (/^[1-9]$/.test(e.key) && pl) {
         seeked.current = true;
@@ -760,7 +819,34 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         <option value={8}>8</option>
                       </select>
                     </label>
+                    <label className="row countin-pick" title={t.clickSoundHelp}>
+                      <select value={clickSound} onChange={(e) => setClickSound(e.target.value as ClickSound)} aria-label={t.clickSound}>
+                        <option value="click">{t.soundClick}</option>
+                        <option value="hihat">{t.soundHihat}</option>
+                        <option value="snare">{t.soundSnare}</option>
+                        <option value="sticks">{t.soundSticks}</option>
+                      </select>
+                    </label>
                     <TempoSongBox song={song} grid={grid} busy={!!loading} onCommit={(v) => editSong(song.pid, (s) => ({ ...s, bpm: Math.abs(v - grid.bpm) < 0.05 ? null : v }))} t={t} />
+                    {!stage && (
+                      <div className="bpm-fix" title={t.bpmFixHelp}>
+                        <button disabled={fixing} onClick={() => rawGrid && fixBpm(rawGrid.bpm / 2)} title={t.bpmHalfHelp}>
+                          ½×
+                        </button>
+                        <button disabled={fixing} onClick={() => rawGrid && fixBpm(rawGrid.bpm * 2)} title={t.bpmDoubleHelp}>
+                          2×
+                        </button>
+                        <button className={tapped ? "on" : ""} onClick={tap} title={t.tapHelp}>
+                          {t.tap}
+                          {tapped && tapped.n < 4 ? ` ${tapped.n}/4` : ""}
+                        </button>
+                        {tapped && tapped.bpm > 0 && (
+                          <button className="primary" disabled={fixing} onClick={() => fixBpm(tapped.bpm, tapped.offset ?? undefined)} title={t.tapUseHelp}>
+                            ✓ {Math.round(tapped.bpm * curRatio.current * 10) / 10} BPM
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
                 {!stage && (

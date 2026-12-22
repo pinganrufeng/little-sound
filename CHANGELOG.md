@@ -8,6 +8,44 @@ Newest first.
 
 ---
 
+## 1.5.1 · 2026-12-22: count-in at the song's real speed; hi-hat, snare or sticks
+
+**Why:** 顾平安 (two days before the gig): "the count-in doesn't sync with the bpm…
+You Raise Me Up… it counted too fast." And: "change the sound from a click to a
+hi-hat or make it changeable… since we don't have a playback system" (no in-ear
+mix: the audience hears the count-in through the speakers).
+
+**What we found**
+- The count-in timing itself was exact: measured in the browser at 102 BPM, the
+  clicks were 0.588 s apart and the last one fell exactly one beat before the music.
+- The problem was the tempo it counts at: for slow ballads (You Raise Me Up is about
+  58 BPM) the tempo detector can hear the 8th notes as beats and report double. The
+  only tempo control (the BPM box) changes the *playing* speed, so there was no way
+  to say "the song is 58, not 116" without slowing the music down.
+
+**What changed**
+- Project mode, Design: **½×** and **2×** buttons next to the BPM. They correct the
+  detected tempo without touching the music: only the count-in, metronome, bar
+  grid and loop snapping follow. After ½× the beat grid is fitted again (at half
+  speed only every other old beat is a beat). A changed playing tempo keeps its
+  speed (it is scaled along). Saved with the song (never re-measured afterwards).
+- **Tap tempo**: press **T** (or Tap) on every beat while the song plays, 4 or more
+  times. It shows "✓ 58.0 BPM"; click it to use that tempo *and* where your taps
+  fell as the beat (median of the gaps, so one late tap doesn't spoil it; the beat
+  position is an average on a circle, so taps just before and just after a beat
+  agree).
+- **Count-in sound**: Click, Hi-hat, Snare or Sticks (made from noise and tones, no
+  samples), for the count-in and the metronome, remembered for every song. Beat 1
+  is a little different (half-open hat, fuller snare, higher stick).
+- Until updated: on a song counted twice too fast, a count-in of 8 lasts as long as
+  4 real beats.
+- Tested: ½× on a 102 BPM song → count-in 51 BPM, clicks 1.176 s apart, last click
+  one beat before the music; 2× back → 0.588 s; taps every 0.6 s → 98.9 BPM; hi-hat
+  count-in plays. Song switching, Design/Live, bar-line pause, zoom and grid lines
+  re-tested.
+
+---
+
 ## 1.5.0 · 2026-12-21: import your own stems; 8 or 16 grid lines per bar
 
 **Why:** 顾平安: "You should be able to upload your own stems… you choose between

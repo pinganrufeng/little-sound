@@ -82,7 +82,10 @@ export class LivePlayer {
   metro = { on: false, period: 0.5, offset: 0, beatsPerBar: 4, volume: 0.8 };
   countIn = 0; // beats of count-in: 0, 4 or 8
   private clickedUntil = 0; // ctx time up to which clicks are scheduled
-  private clicks: { osc: OscillatorNode; t: number }[] = [];
+  private clicks: { osc: AudioScheduledSourceNode; t: number }[] = [];
+  /** the count-in and metronome sound */
+  sound: ClickSound = "click";
+  private noise: AudioBuffer | null = null;
 
   constructor() {
     this.ctx = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
@@ -561,6 +564,7 @@ export class LivePlayer {
   }
 
   private click(at: number, accent: boolean, loud = false) {
+    if (this.sound !== "click") return this.drum(Math.max(at, this.ctx.currentTime), accent, loud);
     const t = Math.max(at, this.ctx.currentTime);
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
@@ -577,6 +581,68 @@ export class LivePlayer {
     osc.onended = () => (this.clicks = this.clicks.filter((c) => c !== entry));
   }
 
+  /** hi-hat, snare and sticks, made from noise and tones (no samples to ship) */
+  private drum(t: number, accent: boolean, loud: boolean) {
+    const ctx = this.ctx;
+    if (!this.noise) {
+      const n = Math.floor(ctx.sampleRate * 0.5);
+      this.noise = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = this.noise.getChannelData(0);
+      let seed = 1;
+      for (let i = 0; i < n; i++) {
+        seed = (seed * 16807) % 2147483647;
+        d[i] = (seed / 2147483647) * 2 - 1;
+      }
+    }
+    const v = this.metro.volume * (accent || loud ? 1 : 0.65);
+    const out = ctx.createGain();
+    out.connect(this.metroGain);
+    const track = (node: AudioScheduledSourceNode, len: number) => {
+      node.start(t);
+      node.stop(t + len);
+      const entry = { osc: node, t };
+      this.clicks.push(entry);
+      node.onended = () => (this.clicks = this.clicks.filter((c) => c !== entry));
+    };
+    const noise = (filter: BiquadFilterType, freq: number, q: number, gain: number, decay: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const f = ctx.createBiquadFilter();
+      f.type = filter;
+      f.frequency.value = freq;
+      f.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+      src.connect(f).connect(g).connect(out);
+      track(src, decay + 0.02);
+    };
+    const tone = (type: OscillatorType, freq: number, endFreq: number, gain: number, decay: number) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(endFreq, t + decay);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+      o.connect(g).connect(out);
+      track(o, decay + 0.02);
+    };
+    if (this.sound === "hihat") {
+      // closed hat; the first beat of the bar a little longer (half-open)
+      noise("highpass", 7000, 0.7, v * 1.4, accent ? 0.11 : 0.05);
+    } else if (this.sound === "snare") {
+      noise("bandpass", 1900, 0.7, v * (accent ? 1.6 : 1.2), accent ? 0.2 : 0.15);
+      tone("triangle", accent ? 220 : 190, 140, v * 0.7, 0.1);
+    } else {
+      // sticks (cross-stick / woodblock): short and dry, higher on the 1
+      tone("sine", accent ? 2600 : 2100, accent ? 2400 : 1900, v * 0.9, 0.035);
+      noise("bandpass", accent ? 3200 : 2700, 6, v * 0.8, 0.025);
+    }
+  }
+
   setMetronome(on: boolean, period: number, offset: number, beatsPerBar: number) {
     this.metro = { ...this.metro, on, period, offset, beatsPerBar };
     this.clickedUntil = this.ctx.currentTime + 0.02;
@@ -587,3 +653,5 @@ export class LivePlayer {
     this.ctx.close();
   }
 }
+
+export type ClickSound = "click" | "hihat" | "snare" | "sticks";

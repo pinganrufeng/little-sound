@@ -77,6 +77,11 @@ class ShiftIn(BaseModel):
     seconds: float
 
 
+class GridFixIn(BaseModel):
+    bpm: float
+    offset: float | None = None  # where a beat falls (song seconds); None: keep it
+
+
 def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     lib = Library(data_dir)
     jobs = JobManager(lib)
@@ -290,7 +295,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         bpm = project.get("bpm")
         if not bpm:
             return {"bpm": None, "offset": 0.0}
-        if project.get("beat_offset") is None or project.get("bpm_version", 1) < analysis.BPM_VERSION:
+        if not project.get("bpm_fixed") and (project.get("beat_offset") is None or project.get("bpm_version", 1) < analysis.BPM_VERSION):
             try:
                 src = lib.play_path(pid, "drums")
             except KeyError:
@@ -308,6 +313,33 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             lib.save(project)
             shutil.rmtree(lib.path(pid, "tempo"), ignore_errors=True)
         return {"bpm": bpm, "offset": project["beat_offset"]}
+
+    @app.put("/api/projects/{pid}/grid", dependencies=[api])
+    def fix_grid(pid: str, body: GridFixIn):
+        """Correct the detected tempo (e.g. a ballad heard at double speed) without
+        changing the music: only the beat grid, count-in and metronome follow."""
+        if not 20 <= body.bpm <= 400:
+            raise ValueError("Tempo must be between 20 and 400 BPM.")
+        project = lib.get(pid)
+        period = 60.0 / body.bpm
+        if body.offset is not None:
+            off = float(body.offset) % period
+        else:
+            # at half speed only every other old beat is a beat: find the grid that fits
+            try:
+                src = lib.play_path(pid, "drums")
+            except KeyError:
+                src = lib.source_path(pid)
+            y = audio_io.decode(src, sr=analysis.AN_SR, mono=True)[0] if src else None
+            off = analysis.beat_offset(y, float(body.bpm)) if y is not None and len(y) else float(project.get("beat_offset") or 0.0) % period
+        with tempo_lock:
+            project["bpm"] = round(float(body.bpm), 3)
+            project["beat_offset"] = off
+            project["bpm_version"] = analysis.BPM_VERSION
+            project["bpm_fixed"] = True  # set by hand: never measured over again
+            lib.save(project)
+            shutil.rmtree(lib.path(pid, "tempo"), ignore_errors=True)  # tempo copies were made from the old figure
+        return {"bpm": project["bpm"], "offset": off}
 
     @app.get("/api/projects/{pid}/live/{stem}/{idx}", dependencies=[api])
     def get_live_block(pid: str, stem: str, idx: int):

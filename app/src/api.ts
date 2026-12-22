@@ -258,6 +258,8 @@ export const api = {
   export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string, bpm?: number, semitones = 0) =>
     req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang, bpm: bpm ?? null, semitones }),
   grid: (id: string) => req<{ bpm: number | null; offset: number }>("GET", `/api/projects/${id}/grid`),
+  /** correct the detected tempo (½×, 2×, tapped) without changing the music */
+  fixGrid: (id: string, bpm: number, offset?: number) => req<{ bpm: number; offset: number }>("PUT", `/api/projects/${id}/grid`, { bpm, offset: offset ?? null }),
   setTempo: (id: string, bpm: number | null, semitones = 0) =>
     req<{ bpm: number | null; semitones: number; ratio: number }>("POST", `/api/projects/${id}/tempo`, { bpm, semitones }),
   splitInstrumental: (id: string) => req<Job>("POST", `/api/projects/${id}/split-instrumental`),

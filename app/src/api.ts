@@ -167,6 +167,12 @@ export interface LoopDef {
   name?: string; // e.g. "Chorus", "Vamp"; shown with the number
 }
 
+export interface ArrItem {
+  id: string;
+  section: string; // a section's id
+  auto: Record<string, { u: number; v: number }[]>;
+}
+
 export interface LiveSong {
   pid: string;
   bpm: number | null; // tempo to play at; null = the song's own
@@ -176,6 +182,13 @@ export interface LiveSong {
   gridLines?: number; // lines per beat (1, 2, 4); unset: follow the snap
   loops: LoopDef[];
   loopsOn: boolean;
+  /** "advanced": sections + arrangement instead of the loop chain (one or the other) */
+  loopMode?: "normal" | "advanced";
+  /** advanced mode: named parts of the song (Intro, Body, Chorus…), song seconds */
+  sections?: LoopDef[];
+  /** advanced mode: the order the sections play in; a section can be used many times,
+   *  each use with its own volume automation per stem (u = 0…1 across it, v = 0…1.5) */
+  arrangement?: ArrItem[];
   countIn: number | boolean; // beats: 0, 4 or 8 (true = 4, from 1.3)
   start?: number | null; // where the song starts (song seconds); null = found automatically
   end?: number | null; // where it stops; null = after the last sound

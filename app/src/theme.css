@@ -1487,3 +1487,214 @@ button.icon.on-soft {
   padding: 6px 9px;
   font-size: 13px;
 }
+
+/* ---- 1.6.0: sections, arrangement & automation ---- */
+.arr-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px;
+}
+.arr-chip {
+  border-left: 4px solid var(--loop);
+  padding: 4px 10px;
+  border-radius: 9px;
+}
+.arr-chip .n,
+.arr-block .n {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+.arr-chip.playing {
+  background: color-mix(in srgb, var(--loop) 30%, transparent);
+  box-shadow: 0 0 0 1px var(--loop);
+}
+.arr-rack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.arr-top {
+  display: grid;
+  grid-template-columns: 1fr 220px;
+  gap: 14px;
+}
+.arr-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 64px;
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  align-content: flex-start;
+}
+.arr-row.over {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.arr-empty {
+  align-self: center;
+  padding: 0 6px;
+}
+.arr-block {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px 8px 10px;
+  min-width: 96px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--loop) 16%, var(--card));
+  border-left: 5px solid var(--loop);
+  cursor: pointer;
+  user-select: none;
+}
+.arr-block.sel {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.arr-block.playing {
+  background: color-mix(in srgb, var(--loop) 38%, var(--card));
+}
+.arr-block.over {
+  box-shadow: -3px 0 0 0 var(--accent);
+}
+.arr-block .rm {
+  padding: 0 4px;
+  min-width: 0;
+  height: 22px;
+  opacity: 0.5;
+}
+.arr-block .rm:hover {
+  opacity: 1;
+}
+.arr-block .auto-mark {
+  color: var(--accent);
+}
+.arr-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.arr-sec {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 6px;
+  border-radius: 9px;
+  border-left: 4px solid var(--loop);
+  background: var(--card);
+  cursor: grab;
+}
+.arr-sec .grip {
+  opacity: 0.45;
+  letter-spacing: -2px;
+}
+.arr-sec input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 3px 5px;
+  font: inherit;
+}
+.arr-sec input:focus {
+  border-color: var(--border);
+  outline: none;
+}
+.auto-rack .pill {
+  border-left: 4px solid var(--loop);
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--loop) 16%, transparent);
+}
+.lane-row {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+.lane-row + .lane-row {
+  margin-top: 6px;
+}
+.lane-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9em;
+}
+.lane-label .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--stem-color);
+}
+.lane {
+  position: relative;
+  height: 64px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--border);
+  cursor: crosshair;
+  touch-action: none;
+}
+.lane svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.lane-wave {
+  fill: color-mix(in srgb, var(--stem-color) 18%, transparent);
+}
+.lane-100 {
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+.lane-line {
+  fill: none;
+  stroke: var(--stem-color);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.lane-line.flat {
+  opacity: 0.45;
+}
+.lane-head {
+  stroke: #fff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.lane-pt {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--stem-color);
+  border: 2px solid #fff;
+  cursor: grab;
+  z-index: 1;
+}
+@media (max-width: 900px) {
+  .arr-top {
+    grid-template-columns: 1fr;
+  }
+}
+/* tap tempo: the button pulses on every tap (T key or mouse) */
+.tap-pulse {
+  animation: tap-pulse 0.22s ease-out;
+}
+@keyframes tap-pulse {
+  0% {
+    transform: scale(1.22);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}

@@ -22,6 +22,27 @@ export interface LiveLoop {
   fade: number; // seconds of fade-out; 0 = none
 }
 
+/** Advanced mode: one block of the arrangement (a section, played once), with its
+ *  own volume automation per stem. Points: u = 0…1 across the block, v = gain 0…1.5. */
+export interface ArrBlock {
+  id: string;
+  start: number; // audio seconds
+  end: number;
+  auto: Record<string, { u: number; v: number }[]>;
+}
+
+/** Gain of a stem `u` (0…1) of the way through a block: straight lines between points. */
+export function autoAt(points: { u: number; v: number }[] | undefined, u: number): number {
+  if (!points || !points.length) return 1;
+  if (u <= points[0].u) return points[0].v;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (u <= b.u) return b.u - a.u < 1e-9 ? b.v : a.v + ((b.v - a.v) * (u - a.u)) / (b.u - a.u);
+  }
+  return points[points.length - 1].v;
+}
+
 export interface StemLevel {
   volume: number;
   mute: boolean;
@@ -32,9 +53,11 @@ interface Span {
   from: number; // audio seconds
   to: number;
   at: number; // ctx time it starts
-  loop: number; // index of the active loop this span plays toward, or -1
+  loop: number; // index of the active loop this span plays toward, or -1 (advanced: the block)
   sources: AudioBufferSourceNode[];
   gains: GainNode[];
+  /** advanced: each stem's automation gain, so a drawn change can be applied in place */
+  autos?: Record<string, GainNode>;
 }
 
 interface Channel {
@@ -70,6 +93,12 @@ export class LivePlayer {
   cueing = false;
   private spans: Span[] = [];
   private cursor = { pos: 0, at: 0 };
+  /** advanced mode: the arrangement, played block after block (null: normal loops) */
+  arrangement: ArrBlock[] | null = null;
+  /** block playing (or to play from) */
+  block = 0;
+  /** play only this block, over and over (to hear it while drawing its automation) */
+  blockOnly = false;
   /** the cursor sits at the end of a pass of the active loop; what follows is decided
    * only when that moment is close (so a cue during the pass still counts) */
   private pendingPass = false;
@@ -179,7 +208,7 @@ export class LivePlayer {
 
   /** The first loop (by number) that hasn't ended yet at `pos`. */
   private pickActive(pos: number): number {
-    if (!this.loopsOn) return -1;
+    if (!this.loopsOn || this.arrangement) return -1;
     return this.loops.findIndex((l) => l.end > pos + 0.01);
   }
 
@@ -229,8 +258,14 @@ export class LivePlayer {
   async play(from?: number, resetLoops = true, allowCountIn = true) {
     if (this.ctx.state === "suspended") await this.ctx.resume();
     this.stop(false);
-    const pos = Math.max(0, Math.min(from ?? this.paused, this.stopAt));
-    const start = pos >= this.stopAt - 0.01 ? this.startAt : pos;
+    let pos = Math.max(0, Math.min(from ?? this.paused, this.stopAt));
+    if (this.arrangement) {
+      // start inside the chosen block (from its start if the position is outside it)
+      if (!this.arrangement[this.block]) this.block = 0;
+      const b = this.arrangement[this.block];
+      if (pos < b.start - 0.001 || pos >= b.end - 0.01) pos = b.start;
+    }
+    const start = !this.arrangement && pos >= this.stopAt - 0.01 ? this.startAt : pos;
     if (resetLoops) {
       this.active = this.pickActive(start);
       this.passes = 0;
@@ -345,7 +380,16 @@ export class LivePlayer {
   }
 
   seek(pos: number) {
-    pos = Math.max(0, Math.min(pos, this.stopAt));
+    pos = Math.max(0, Math.min(pos, this.arrangement ? this.duration : this.stopAt));
+    if (this.arrangement) {
+      // the block that holds this spot: the one playing if it does, else the first
+      const arr = this.arrangement;
+      const inside = (b: ArrBlock) => pos >= b.start && pos < b.end;
+      if (!(arr[this.block] && inside(arr[this.block]))) {
+        const i = arr.findIndex(inside);
+        if (i >= 0) this.block = i;
+      }
+    }
     if (!this.playing) {
       this.paused = pos;
       this.active = this.pickActive(pos);
@@ -395,10 +439,14 @@ export class LivePlayer {
     this.spans = this.spans.filter((s) => s.at + (s.to - s.from) > now - 0.5);
     this.plan();
     this.scheduleClicks(now + 0.15);
-    if (!this.pendingPass && this.cursor.pos >= this.stopAt - 0.001 && now >= this.cursor.at) {
+    const arrOver = this.arrangement && !this.arrangement[this.block];
+    if (!this.pendingPass && (arrOver || (!this.arrangement && this.cursor.pos >= this.stopAt - 0.001)) && now >= this.cursor.at) {
       this.playing = false;
       this.stop(false);
-      this.paused = this.startAt; // ready to play the song again from its start
+      if (this.arrangement) {
+        this.block = 0;
+        this.paused = this.arrangement[0].start;
+      } else this.paused = this.startAt; // ready to play the song again from its start
       this.onEnded?.();
       this.onChange?.();
     }
@@ -409,6 +457,7 @@ export class LivePlayer {
     const at = this.ctx.currentTime + 0.03;
     const span = this.spanAt(at);
     const pos = span ? span.from + (at - span.at) : this.cursor.pos;
+    if (this.arrangement && span && span.loop >= 0) this.block = span.loop;
     this.cutAt(at);
     this.cursor = { pos, at };
     this.pendingPass = false;
@@ -462,6 +511,7 @@ export class LivePlayer {
   }
 
   private plan() {
+    if (this.arrangement) return this.planArrangement();
     const horizon = this.ctx.currentTime + LOOKAHEAD;
     let guard = 0;
     while (this.playing && this.cursor.at < horizon && guard++ < 50) {
@@ -484,6 +534,109 @@ export class LivePlayer {
         this.cursor = { pos: this.stopAt, at: at + (this.stopAt - pos) };
       }
     }
+  }
+
+  // ---- advanced mode: the arrangement ----------------------------------------
+
+  /** New arrangement (or null for normal loops). Playback goes on with it from now. */
+  setArrangement(blocks: ArrBlock[] | null) {
+    const was = this.arrangement;
+    this.arrangement = blocks && blocks.length ? blocks.filter((b) => b.end - b.start > 0.05) : null;
+    const now = this.arrangement;
+    if (this.playing && was && now && was.length === now.length && was.every((b, i) => b.id === now[i].id && b.start === now[i].start && b.end === now[i].end)) {
+      this.redrawAutos(); // drawing while it plays: no gap, no re-plan
+      this.onChange?.();
+      return;
+    }
+    if (this.arrangement && this.block >= this.arrangement.length) this.block = Math.max(0, this.arrangement.length - 1);
+    if (this.arrangement) this.active = -1;
+    if (this.playing && (was || this.arrangement)) this.replan();
+    this.onChange?.();
+  }
+
+  /** Schedule a block's volume line on gain `a` from ctx time `from` to `until`;
+   *  `blockAt` is when the block's start would be (u = 0). */
+  private drawAuto(a: GainNode, block: ArrBlock, pts: { u: number; v: number }[], from: number, blockAt: number, until: number) {
+    const w = block.end - block.start;
+    const uAt = (t: number) => (t - blockAt) / w;
+    a.gain.cancelScheduledValues(from);
+    a.gain.setValueAtTime(autoAt(pts, uAt(from)), from);
+    for (const p of pts) {
+      const t = blockAt + p.u * w;
+      if (t > from && t < until) a.gain.linearRampToValueAtTime(p.v, t);
+    }
+    a.gain.linearRampToValueAtTime(autoAt(pts, uAt(until)), until);
+  }
+
+  /** Only the drawn volume changed (same blocks): apply it to what is playing, no re-plan. */
+  private redrawAutos() {
+    const now = this.ctx.currentTime + 0.01;
+    for (const sp of this.spans) {
+      const b = this.arrangement?.[sp.loop];
+      if (!b || !sp.autos) continue;
+      const end = sp.at + (sp.to - sp.from);
+      if (end <= now) continue;
+      const blockAt = sp.at - (sp.from - b.start);
+      for (const [id, a] of Object.entries(sp.autos)) this.drawAuto(a, b, b.auto[id] ?? [], Math.max(now, sp.at), blockAt, end);
+    }
+  }
+
+  /** Go to block i: at the next bar line while playing, at once when stopped. */
+  jumpToBlock(i: number) {
+    const b = this.arrangement?.[i];
+    if (!b) return;
+    if (!this.playing) {
+      this.block = i;
+      this.paused = b.start;
+      this.onChange?.();
+      return;
+    }
+    const at = this.nextBarTime();
+    this.cutAt(at);
+    this.block = i;
+    this.cursor = { pos: b.start, at };
+    this.plan();
+    this.onChange?.();
+  }
+
+  /** the block heard now */
+  blockNow(): number {
+    if (!this.playing) return this.block;
+    const now = this.ctx.currentTime;
+    // during a count-in (or a gap) the next span to start is the one you're about to hear
+    const s = this.spanAt(now) ?? this.spans.filter((x) => x.at > now).sort((a, b) => a.at - b.at)[0];
+    return s && s.loop >= 0 ? s.loop : this.block;
+  }
+
+  private planArrangement() {
+    const arr = this.arrangement!;
+    const horizon = this.ctx.currentTime + LOOKAHEAD;
+    let guard = 0;
+    while (this.playing && this.cursor.at < horizon && guard++ < 50) {
+      const b = arr[this.block];
+      if (!b) {
+        this.cursor = { pos: this.stopAt, at: this.cursor.at };
+        break;
+      }
+      const { pos, at } = this.cursor;
+      if (pos < b.start - 0.001 || pos >= b.end - 0.001) {
+        // landed outside the block (e.g. it was edited): go to its start
+        if (pos >= b.end - 0.001) this.nextBlock(at);
+        else this.cursor = { pos: b.start, at };
+        continue;
+      }
+      this.addSpan(pos, b.end, at, this.block, b);
+      this.nextBlock(at + (b.end - pos));
+    }
+  }
+
+  private nextBlock(at: number) {
+    const arr = this.arrangement!;
+    if (!this.blockOnly) this.block += 1;
+    const b = arr[this.block];
+    if (b) this.cursor = { pos: b.start, at };
+    else this.cursor = { pos: this.stopAt, at }; // the arrangement is over
+    queueMicrotask(() => this.onChange?.());
   }
 
   /** At the end of a pass of `loop`: loop again, or move on to the next loop. */
@@ -512,20 +665,26 @@ export class LivePlayer {
     this.fadeStop = at + seconds;
   }
 
-  private addSpan(from: number, to: number, at: number) {
-    to = Math.min(to, this.stopAt);
+  private addSpan(from: number, to: number, at: number, blockIdx = -1, block?: ArrBlock) {
+    if (!block) to = Math.min(to, this.stopAt);
     if (to - from <= 0.0005) return;
-    const span: Span = { from, to, at, loop: this.active, sources: [], gains: [] };
-    for (const ch of this.channels.values()) {
+    const span: Span = { from, to, at, loop: block ? blockIdx : this.active, sources: [], gains: [] };
+    for (const [id, ch] of this.channels) {
       if (from >= ch.buffer.duration) continue;
       const src = this.ctx.createBufferSource();
       src.buffer = ch.buffer;
       const g = this.ctx.createGain();
-      src.connect(g).connect(ch.gain);
       const startAt = Math.max(at, this.ctx.currentTime);
       const into = from + (startAt - at);
       const len = Math.min(to, ch.buffer.duration) - into;
       if (len <= 0) continue;
+      if (block) {
+        // this block's volume line for the stem, on the audio clock
+        const a = this.ctx.createGain();
+        this.drawAuto(a, block, block.auto[id] ?? [], startAt, startAt - (into - block.start), startAt + len);
+        (span.autos ??= {})[id] = a;
+        src.connect(g).connect(a).connect(ch.gain);
+      } else src.connect(g).connect(ch.gain);
       // short fades at both edges: a jump never clicks
       g.gain.setValueAtTime(0, startAt);
       g.gain.linearRampToValueAtTime(1, startAt + EDGE);

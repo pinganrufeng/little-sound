@@ -2,8 +2,9 @@
 // key, loops and stem levels. Songs list on the right; the open song in the middle.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../App";
-import { api, audioUrl, playStems, stemColor, stemLabel, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
-import { LivePlayer, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
+import { api, audioUrl, playStems, stemColor, stemLabel, type ArrItem, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
+import { LivePlayer, type ArrBlock, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
+import ArrangementRack from "../components/ArrangementRack";
 import Confirm from "../components/Confirm";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
 import TempoBox from "../components/TempoBox";
@@ -177,7 +178,27 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   // tap tempo: T along with the beat
   const taps = useRef<{ t: number; pos: number | null }[]>([]);
   const [tapped, setTapped] = useState<{ bpm: number; offset: number | null; n: number } | null>(null);
+  // tap along while it plays: after 4 taps the tempo and beat are used by themselves, and the
+  // click carries on alone. The grid from before is kept, to go back to.
+  const tapTimer = useRef<number | null>(null);
+  const [beforeTap, setBeforeTap] = useState<{ pid: string; bpm: number; offset: number; metronome: boolean } | null>(null);
   const [fixing, setFixing] = useState(false);
+  // advanced mode: the arrangement & automation racks (instead of waveform and mixer)
+  const [rack, setRack] = useState(false);
+  const [selBlock, setSelBlock] = useState(0);
+  const [blockOnly, setBlockOnly] = useState(false);
+  const [nameFocus, setNameFocus] = useState<string | null>(null);
+  // "play this block only" is for drawing; never leave it on outside the rack (or on stage)
+  useEffect(() => {
+    if ((!rack || stage) && blockOnly) {
+      setBlockOnly(false);
+      if (player.current) player.current.blockOnly = false;
+    }
+  }, [rack, stage, blockOnly]);
+  useEffect(() => {
+    setSelBlock(0);
+    setBlockOnly(false);
+  }, [doc?.current]); // eslint-disable-line react-hooks/exhaustive-deps
   const curRatio = useRef(1); // tempo ratio of the audio loaded now
   const docRef = useRef<LiveSet | null>(null);
   docRef.current = doc;
@@ -303,7 +324,22 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   projectsRef.current = projects;
 
   const toLoops = (s: LiveSong, r: number): LiveLoop[] =>
-    s.loops.map((l) => ({ id: l.id, start: l.start / r, end: l.end / r, repeats: l.repeats, fade: l.fade }));
+    chain(s).map((l) => ({ id: l.id, start: l.start / r, end: l.end / r, repeats: l.repeats, fade: l.fade }));
+  /** advanced mode on: sections and an arrangement replace the loop chain */
+  const isAdv = (s: LiveSong | null | undefined) => !!s && s.loopsOn && s.loopMode === "advanced";
+  /** the arrangement as the player wants it (audio seconds); null: normal loops */
+  /** what the loop chain plays: the loops, or (sections mode, nothing arranged yet) the sections */
+  const chain = (s: LiveSong) => (isAdv(s) ? (s.arrangement?.length ? [] : s.sections ?? []) : s.loops);
+  const chainOn = (s: LiveSong) => s.loopsOn && (!isAdv(s) || !s.arrangement?.length);
+  const toBlocks = (s: LiveSong, r: number): ArrBlock[] | null => {
+    if (!isAdv(s)) return null;
+    const out: ArrBlock[] = [];
+    for (const it of s.arrangement ?? []) {
+      const sec = (s.sections ?? []).find((x) => x.id === it.section);
+      if (sec) out.push({ id: it.id, start: sec.start / r, end: sec.end / r, auto: it.auto });
+    }
+    return out.length ? out : null;
+  };
 
   const levels = (s: LiveSong, p: Project): Record<string, StemLevel> =>
     Object.fromEntries(playStems(p).map((st) => [st, s.mix[st] ?? { volume: 1, mute: false, solo: false }]));
@@ -342,7 +378,10 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
           pl.replaceBuffers(loaded.buffers, songPos / r, toLoops(song, r));
         } else {
           pl.setSong(loaded.buffers, proj.stem_gain ?? {}, levels(song, proj));
-          pl.setLoops(toLoops(song, r), song.loopsOn);
+          pl.block = 0;
+          pl.blockOnly = false;
+          pl.setLoops(toLoops(song, r), chainOn(song));
+          pl.setArrangement(toBlocks(song, r));
           setView([0, 1]);
           setZoomBars(0);
         }
@@ -368,8 +407,9 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   useEffect(() => {
     const pl = player.current;
     if (!pl || !song || loadedKey.current !== curKey) return;
-    pl.setLoops(toLoops(song, curRatio.current), song.loopsOn);
-  }, [song?.loops, song?.loopsOn, curKey, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+    pl.setLoops(toLoops(song, curRatio.current), chainOn(song));
+    pl.setArrangement(toBlocks(song, curRatio.current));
+  }, [song?.loops, song?.loopsOn, song?.loopMode, song?.sections, song?.arrangement, curKey, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const pl = player.current;
     if (!pl || !song || !proj) return;
@@ -432,8 +472,10 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if (!stage && !seeked.current && song) {
         const r = curRatio.current;
         const at = from * r; // song seconds
-        const l = song.loopsOn ? song.loops.find((x) => at >= x.start - 0.02 && at < x.end) : undefined;
-        if (l) from = l.start / r;
+        const blk = pl.arrangement?.[pl.block];
+        const l = chainOn(song) ? chain(song).find((x) => at >= x.start - 0.02 && at < x.end) : undefined;
+        if (blk) from = blk.start; // advanced: back to the start of the block you're on
+        else if (l) from = l.start / r;
         else if (playFrom.current != null) from = playFrom.current;
       }
       seeked.current = false;
@@ -515,7 +557,11 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       setFixing(false);
     }
   };
+  const [tapPulse, setTapPulse] = useState(0);
+  // tapping only counts while "Tap tempo" is switched on (a stray T can't change the tempo)
+  const [tapOn, setTapOn] = useState(false);
   const tap = () => {
+    setTapPulse((x) => x + 1); // the Tap button pulses on every hit, from T or the mouse
     const pl = player.current;
     const now = performance.now() / 1000;
     const r = curRatio.current;
@@ -539,7 +585,28 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       }
       offset = (((Math.atan2(sn, c) / (2 * Math.PI)) * period) % period + period) % period;
     }
-    setTapped({ bpm: Math.round((600 / period)) / 10, offset, n: list.length });
+    const got = { bpm: Math.round(600 / period) / 10, offset, n: list.length };
+    setTapped(got);
+    // playing: apply it as soon as you stop tapping (more taps refine it), and let the click carry on
+    if (offset != null && song && rawGrid) {
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+      const pid = song.pid;
+      const keep = beforeTap?.pid === pid ? beforeTap : { pid, bpm: rawGrid.bpm, offset: rawGrid.offset, metronome: song.metronome };
+      tapTimer.current = window.setTimeout(async () => {
+        tapTimer.current = null;
+        setBeforeTap(keep);
+        await fixBpm(got.bpm, offset);
+        editSong(pid, (s) => ({ ...s, metronome: true }));
+        setTapOn(false); // done: the click carries on by itself
+      }, 900);
+    }
+  };
+  const undoTap = async () => {
+    if (!beforeTap || !song || beforeTap.pid !== song.pid) return;
+    const b = beforeTap;
+    await fixBpm(b.bpm, b.offset);
+    editSong(b.pid, (s) => ({ ...s, metronome: b.metronome }));
+    setBeforeTap(null);
   };
 
   // ---- keyboard ----
@@ -568,11 +635,12 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if (e.key === "ArrowLeft") return e.preventDefault(), step(-1);
       if (e.key === "+" || e.key === "=") return e.preventDefault(), zoomBy(0.5);
       if (e.key === "-" || e.key === "_") return e.preventDefault(), zoomBy(2);
-      if (e.key.toLowerCase() === "t" && !stage) return e.preventDefault(), tap();
+      if (e.key.toLowerCase() === "t" && !stage && tapOn) return e.preventDefault(), tap();
       if (e.key.toLowerCase() === "l" && song) return editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }));
       if (/^[1-9]$/.test(e.key) && pl) {
         seeked.current = true;
-        pl.jumpToLoop(+e.key - 1);
+        if (pl.arrangement) pl.jumpToBlock(+e.key - 1);
+        else pl.jumpToLoop(+e.key - 1);
         setTick((x) => x + 1);
       }
     };
@@ -613,7 +681,15 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     for (const s of ids) for (let i = 0; i < n; i++) out[i] = Math.max(out[i], pk[s][i]);
     return out;
   })();
-  const loopNow = pl && pl.loopsOn && pl.active >= 0 ? song?.loops[pl.active] : undefined;
+  const loopNow = pl && pl.loopsOn && pl.active >= 0 && song ? chain(song)[pl.active] : undefined;
+  // advanced: which block of the arrangement is playing, and its section
+  const blkIdx = pl?.arrangement ? pl.blockNow() : -1;
+  const blkItem = blkIdx >= 0 ? song?.arrangement?.[blkIdx] : undefined;
+  const blkSec = blkItem ? song?.sections?.find((x) => x.id === blkItem.section) : undefined;
+  const blkPlayer = blkIdx >= 0 ? pl?.arrangement?.[blkIdx] : undefined;
+  const selPlayer = pl?.arrangement?.[selBlock];
+  const playU = selPlayer && blkIdx === selBlock && (playing || pos > 0) ? (pos / curRatio.current - selPlayer.start) / (selPlayer.end - selPlayer.start) : null;
+  void blkPlayer;
   const next = doc.songs[idx + 1];
   const upNext = (queued ? doc.songs.find((s) => s.pid === queued) : undefined) ?? null;
 
@@ -641,6 +717,20 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       loops: [...s.loops, { id: uid(), start, end, repeats: 2, fade: 0, color: LOOP_COLORS[s.loops.length % LOOP_COLORS.length] }],
     }));
   };
+  // you name each section yourself (Intro, Body, Chorus… are only examples);
+  // a new one gets its name box focused
+  const addSection = (start: number, end: number) => {
+    if (!song) return;
+    const id = uid();
+    editSong(song.pid, (s) => {
+      const secs = s.sections ?? [];
+      return { ...s, sections: [...secs, { id, start, end, repeats: 2, fade: 0, color: LOOP_COLORS[secs.length % LOOP_COLORS.length], name: "" }] };
+    });
+    setNameFocus(id);
+  };
+  const secName = (l: LoopDef, i: number) => l.name?.trim() || `${t.section} ${i + 1}`;
+  const newItem = (section: string): ArrItem => ({ id: uid(), section, auto: {} });
+  const adv = isAdv(song);
   const setLoop = (lid: string, patch: Partial<LoopDef>) => song && editSong(song.pid, (s) => ({ ...s, loops: s.loops.map((l) => (l.id === lid ? { ...l, ...patch } : l)) }));
   const moveLoop = (i: number, d: number) =>
     song &&
@@ -655,7 +745,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     song && editSong(song.pid, (s) => ({ ...s, mix: { ...s.mix, [st]: { ...(s.mix[st] ?? { volume: 1, mute: false, solo: false }), ...patch } } }), !("volume" in patch));
 
   const passText = () => {
-    if (!pl || !loopNow) return song?.loops.length && pl?.loopsOn ? t.afterLoops : "";
+    if (!pl || !loopNow) return song && chain(song).length && pl?.loopsOn ? t.afterLoops : "";
     const a = Math.min(pl.passes + 1, loopNow.repeats || Infinity);
     if (pl.cueing) return t.leaving;
     if (loopNow.repeats <= 0 || loopNow.fade > 0) return t.passVamp.replace("{a}", String(pl.passes + 1));
@@ -781,6 +871,16 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                 <button className="icon" onClick={() => step(1)} disabled={!next} title={`${t.next} (→)`} aria-label={t.next}>
                   <svg width="16" height="14" viewBox="0 0 16 14" fill="currentColor"><path d="M1 1.5v11L8 7zM8 1.5v11L15 7z" /></svg>
                 </button>
+                {!stage && adv && (
+                  <button className={rack ? "on" : ""} onClick={() => setRack(!rack)} title={t.arrangementBtnHelp} aria-pressed={rack}>
+                    ▦ {t.arrangementBtn}
+                  </button>
+                )}
+                {blkSec && (
+                  <div className="loop-status on" style={{ ["--loop" as string]: blkSec.color }}>
+                    <b>{t.blockN.replace("{name}", secName(blkSec, (song.sections ?? []).indexOf(blkSec))).replace("{n}", String(blkIdx + 1)).replace("{total}", String(song.arrangement?.length ?? 0))}</b>
+                  </div>
+                )}
                 <div className={`loop-status ${loopNow ? "on" : ""}`} style={loopNow ? { ["--loop" as string]: loopNow.color } : undefined}>
                   {loopNow && (
                     <b>
@@ -836,11 +936,29 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         <button disabled={fixing} onClick={() => rawGrid && fixBpm(rawGrid.bpm * 2)} title={t.bpmDoubleHelp}>
                           2×
                         </button>
-                        <button className={tapped ? "on" : ""} onClick={tap} title={t.tapHelp}>
-                          {t.tap}
-                          {tapped && tapped.n < 4 ? ` ${tapped.n}/4` : ""}
+                        <button
+                          className={tapOn ? "on" : ""}
+                          aria-pressed={tapOn}
+                          onClick={() => {
+                            setTapOn(!tapOn);
+                            taps.current = [];
+                            setTapped(null);
+                          }}
+                          title={t.tapHelp}
+                        >
+                          {t.tapMode}
                         </button>
-                        {tapped && tapped.bpm > 0 && (
+                        {tapOn && (
+                          <button key={tapPulse} className={`primary tap-pad ${tapPulse ? "tap-pulse" : ""}`} onClick={tap} title="T">
+                            {t.tap} (T){tapped && tapped.n < 4 ? ` ${tapped.n}/4` : tapped ? ` ${Math.round(tapped.bpm * curRatio.current * 10) / 10}` : ""}
+                          </button>
+                        )}
+                        {beforeTap?.pid === song.pid && !(tapped && tapped.n >= 4 && tapTimer.current) && (
+                          <button className="ghost" disabled={fixing} onClick={undoTap} title={t.tapUndoHelp}>
+                            ↺ {Math.round(beforeTap.bpm * curRatio.current * 10) / 10}
+                          </button>
+                        )}
+                        {tapped && tapped.bpm > 0 && tapped.offset == null && (
                           <button className="primary" disabled={fixing} onClick={() => fixBpm(tapped.bpm, tapped.offset ?? undefined)} title={t.tapUseHelp}>
                             ✓ {Math.round(tapped.bpm * curRatio.current * 10) / 10} BPM
                           </button>
@@ -863,22 +981,80 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                 )}
               </div>
 
-              <div className="card timeline-card">
+              {adv && !rack && (song.arrangement?.length ?? 0) > 0 && (
+                <div className="arr-strip card">
+                  {song.arrangement!.map((it, i) => {
+                    const sec = song.sections?.find((x) => x.id === it.section);
+                    return (
+                      <button
+                        key={it.id}
+                        className={`arr-chip ${i === blkIdx ? "playing" : ""}`}
+                        style={{ ["--loop" as string]: sec?.color ?? "#888" }}
+                        title={i < 9 ? String(i + 1) : undefined}
+                        onClick={() => ((seeked.current = true), pl?.jumpToBlock(i), setSelBlock(i), setTick((x) => x + 1))}
+                      >
+                        <span className="n">{i + 1}</span> {sec ? secName(sec, (song.sections ?? []).indexOf(sec)) : "?"}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {adv && rack && !stage && (
+                <ArrangementRack
+                  t={t}
+                  project={proj}
+                  stems={stems}
+                  peaks={peaks[song.pid]}
+                  duration={duration}
+                  sections={song.sections ?? []}
+                  arrangement={song.arrangement ?? []}
+                  selected={selBlock}
+                  playingBlock={playing ? blkIdx : -1}
+                  playU={playU}
+                  blockOnly={blockOnly}
+                  beats={(sec) => (grid ? Math.round(((sec.end - sec.start) * grid.bpm) / 60) : 0)}
+                  onSelect={(i) => {
+                    setSelBlock(i);
+                    seeked.current = true;
+                    pl?.jumpToBlock(i);
+                    setTick((x) => x + 1);
+                  }}
+                  onArrangement={(a, live) => editSong(song.pid, (s) => ({ ...s, arrangement: a }), !live)}
+                  onSections={(secs, live) => editSong(song.pid, (s) => ({ ...s, sections: secs }), !live)}
+                  onBlockOnly={(on) => {
+                    setBlockOnly(on);
+                    if (pl) pl.blockOnly = on;
+                    if (on && pl) pl.jumpToBlock(selBlock);
+                    setTick((x) => x + 1);
+                  }}
+                  onAsk={(message, action, run) => setAsk({ message, action, undoable: true, run })}
+                  newItem={newItem}
+                />
+              )}
+              <div className="card timeline-card" style={adv && rack && !stage ? { display: "none" } : undefined}>
                 {(pl?.countNow() ?? 0) > 0 && <div className="countin-big">{pl!.countNow()}</div>}
                 {!stage && (
                   <div className="row tl-tools">
-                    <button className={song.loopsOn ? "on" : ""} onClick={() => editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }))} title="L">
-                      {song.loopsOn ? t.loopsOn : t.loopsOff}
-                    </button>
+                    <div className="seg" role="group" title={t.loopModeHelp}>
+                      <button className={!song.loopsOn ? "on" : ""} onClick={() => editSong(song.pid, (s) => ({ ...s, loopsOn: false }))} title="L">
+                        {t.loopModeOff}
+                      </button>
+                      <button className={song.loopsOn && !adv ? "on" : ""} onClick={() => editSong(song.pid, (s) => ({ ...s, loopsOn: true, loopMode: "normal" }))}>
+                        ⟲ {t.loopModeNormal}
+                      </button>
+                      <button className={adv ? "on" : ""} onClick={() => editSong(song.pid, (s) => ({ ...s, loopsOn: true, loopMode: "advanced" }))}>
+                        ▤ {t.loopModeAdvanced}
+                      </button>
+                    </div>
                     <button
-                      title={t.addLoopHelp}
+                      title={adv ? t.addSectionHelp : t.addLoopHelp}
                       onClick={() => {
                         const beat = grid ? 60 / grid.bpm : 2;
                         const s0 = Math.max(0, snapTime(pos, grid, song.beatsPerBar, "bar"));
-                        addLoop(s0, Math.min(duration, s0 + beat * song.beatsPerBar));
+                        (adv ? addSection : addLoop)(s0, Math.min(duration, s0 + beat * song.beatsPerBar * (adv ? 4 : 1)));
                       }}
                     >
-                      + {t.addLoop}
+                      + {adv ? t.addSection : t.addLoop}
                     </button>
                     {grid && (
                       <>
@@ -967,18 +1143,109 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   autoStart={song.start == null}
                   autoEnd={song.end == null}
                   onBounds={(b, live) => editSong(song.pid, (s) => ({ ...s, ...b }), !live)}
-                  loops={song.loops}
-                  active={pl?.loopsOn ? pl.active : -1}
+                  loops={adv ? song.sections ?? [] : song.loops}
+                  active={adv && blkItem ? (song.sections ?? []).findIndex((x) => x.id === blkItem.section) : pl?.loopsOn ? pl.active : -1}
                   view={view}
                   onView={setView}
                   onSeek={(s) => ((seeked.current = true), pl?.seek(s / curRatio.current), setTick((x) => x + 1))}
-                  onLoops={(loops, live) => editSong(song.pid, (s) => ({ ...s, loops }), !live)}
-                  onCreate={addLoop}
+                  onLoops={(loops, live) => editSong(song.pid, (s) => (adv ? { ...s, sections: loops } : { ...s, loops }), !live)}
+                  onCreate={adv ? addSection : addLoop}
                   showLoops={song.loopsOn}
                 />
               </div>
 
-              {!stage && song.loopsOn && (
+              {!stage && adv && !rack && (
+                <div className="card loop-list">
+                  <h2>{t.sections}</h2>
+                  {(song.sections ?? []).length === 0 && <div className="muted">{t.noSections}</div>}
+                  {(song.sections ?? []).length > 0 && !(song.arrangement ?? []).length && <div className="muted small">{t.sectionsLikeLoops}</div>}
+                  {(song.sections ?? []).map((l, i) => {
+                    const uses = (song.arrangement ?? []).filter((x) => x.section === l.id).length;
+                    const setSec = (patch: Partial<LoopDef>) => editSong(song.pid, (s) => ({ ...s, sections: (s.sections ?? []).map((x) => (x.id === l.id ? { ...x, ...patch } : x)) }));
+                    const playingHere = blkItem ? blkItem.section === l.id : pl?.active === i && !(song.arrangement ?? []).length;
+                    return (
+                      <div key={l.id} className={`loop-row ${playingHere ? "active" : ""}`} style={{ ["--loop" as string]: l.color }}>
+                        <button
+                          className="num"
+                          title={`${i + 1}`}
+                          onClick={() => {
+                            seeked.current = true;
+                            if (pl?.arrangement) {
+                              const k = (song.arrangement ?? []).findIndex((x) => x.section === l.id);
+                              if (k >= 0) pl.jumpToBlock(k);
+                            } else pl?.jumpToLoop(i);
+                            setTick((x) => x + 1);
+                          }}
+                        >
+                          {i + 1}
+                        </button>
+                        <input
+                          className="loop-name"
+                          ref={(el) => {
+                            if (el && nameFocus === l.id) {
+                              el.focus();
+                              setNameFocus(null);
+                            }
+                          }}
+                          placeholder={`${t.section} ${i + 1} — ${t.sectionNamePh}`}
+                          aria-label={t.loopName}
+                          maxLength={24}
+                          value={l.name ?? ""}
+                          onBlur={() => editSong(song.pid, (s) => s)}
+                          onChange={(e) => editSong(song.pid, (s) => ({ ...s, sections: (s.sections ?? []).map((x) => (x.id === l.id ? { ...x, name: e.target.value } : x)) }), false)}
+                          onKeyDown={(e) => (e.key === "Enter" || e.key === "Escape") && e.currentTarget.blur()}
+                        />
+                        <span className="range">
+                          {barLabel(l.start, grid, song.beatsPerBar)} → {barLabel(l.end, grid, song.beatsPerBar)}
+                        </span>
+                        {!(song.arrangement ?? []).length && (
+                          <label className="row" title={t.vampHelp}>
+                            <span className="muted">{t.repeats}</span>
+                            {l.repeats > 0 ? (
+                              <input type="number" min={1} max={99} value={l.repeats} onChange={(e) => setSec({ repeats: Math.max(1, Math.min(99, +e.target.value || 1)) })} style={{ width: 54 }} />
+                            ) : null}
+                            <button className={l.repeats <= 0 ? "on" : ""} onClick={() => setSec({ repeats: l.repeats > 0 ? 0 : 2 })}>
+                              ∞ {t.vamp}
+                            </button>
+                          </label>
+                        )}
+                        <span className="muted">{t.usedTimes.replace("{n}", String(uses))}</span>
+                        <div className="spacer" />
+                        <button onClick={() => editSong(song.pid, (s) => ({ ...s, arrangement: [...(s.arrangement ?? []), newItem(l.id)] }))} title={t.addToArrangement}>
+                          + {t.arrangement}
+                        </button>
+                        <button
+                          className="icon"
+                          title={t.deleteSection}
+                          aria-label={t.deleteSection}
+                          onClick={() =>
+                            setAsk({
+                              message: uses ? t.confirmDeleteSectionUsed.replace("{name}", secName(l, i)).replace("{n}", String(uses)) : `${t.deleteSection} “${secName(l, i)}”?`,
+                              action: t.delete,
+                              undoable: true,
+                              run: () =>
+                                editSong(song.pid, (s) => ({
+                                  ...s,
+                                  sections: (s.sections ?? []).filter((x) => x.id !== l.id),
+                                  arrangement: (s.arrangement ?? []).filter((x) => x.section !== l.id),
+                                })),
+                            })
+                          }
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className="primary" onClick={() => setRack(true)}>
+                      ▦ {t.arrangementOpen}
+                    </button>
+                    <span className="muted small">{t.arrangementOpenHelp}</span>
+                  </div>
+                </div>
+              )}
+              {!stage && song.loopsOn && !adv && (
                 <div className="card loop-list">
                   <h2>{t.loops}</h2>
                   {song.loops.length === 0 && <div className="muted">{t.noLoops}</div>}
@@ -1047,7 +1314,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                 </div>
               )}
 
-              <div className={`card live-mix ${stage ? "compact" : ""}`}>
+              <div className={`card live-mix ${stage ? "compact" : ""}`} style={adv && rack && !stage ? { display: "none" } : undefined}>
                 {stems.map((st) => {
                   const l = song.mix[st] ?? { volume: 1, mute: false, solo: false };
                   const on = pl?.audible(st) ?? true;
@@ -1093,7 +1360,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                 )}
               </div>
 
-              {(!stage || song.notes) && (
+              {(!stage || song.notes) && !(adv && rack && !stage) && (
                 <textarea
                   className="notes card"
                   placeholder={t.notesPh}

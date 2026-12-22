@@ -8,6 +8,82 @@ Newest first.
 
 ---
 
+## 1.6.0 · 2026-12-22: sections, arrangement and volume automation; tap tempo that carries on
+
+**Why:** 顾平安, two days before the gig: "It's needed." The idea, in their words:
+loops-on should ask for a *normal* or an *advanced* loop (the two can't work
+together). Advanced loops are sections you name yourself ("I am naming the loop
+myself… it works like a normal loop at first, but it's created for the arrangement
+rack, which leads to the automation rack"). Sections are listed vertically on the
+right and dragged into an arrangement rack (e.g. Intro Body Chorus Chorus Body
+Chorus Chorus), as many times as wanted. Under it an automation rack: the stems
+listed vertically, the volume drawn horizontally, *per block*, so two choruses can
+sound different, or reuse a prepared automation. Click a block, press play, and hear
+it while drawing (the FL Studio way). A button hides the waveform and sliders so the
+racks fill the screen; the song list stays.
+
+Later the same morning: "sometimes the bpm doesn't really count well… I tap four
+times with the song, then it continues tapping itself and changes to that bpm";
+"the tap button bulges while hitting T"; "I have to put on the bpm tap first";
+tapping "should not change the song… it only changes the counting", and the counting
+must stay when you restart the song or go to another one.
+
+**What changed (Project mode)**
+- **Loop type** above the timeline: **Off · Loops · Sections**. Loops are the 1.3
+  loop chain, unchanged. Sections is the new mode. Each song remembers both, so
+  switching back and forth loses nothing. Old sets open exactly as before.
+- **Sections**: "+ Add section" (4 bars at the playhead) or drag on the timeline.
+  The name box opens for you to type the name (Intro, Body, Chorus… are only
+  examples; an unnamed one shows "Section n"). Until anything is in the arrangement,
+  sections play like normal loops: repeats, vamp, Enter for next, 1–9 to jump.
+- **▦ Arrangement** (button in the transport bar) swaps the waveform, mixer and notes
+  for two racks; the song list stays.
+  - *Arrangement rack*: blocks in playing order. Drag a section in from the list on
+    the right (or press its +) as often as you like; the section stays in the list.
+    Drag blocks to reorder, ✕ removes one (asks first, Ctrl+Z brings it back).
+  - *Automation rack*: one lane per stem for the selected block, with the stem's
+    waveform faintly behind. Click to add a point, drag it, double-click to remove.
+    The middle line is 100 % (up to 150 %). Points snap to 16ths (Alt = free).
+    Each block has its own lines. "Copy automation from…" copies another block's
+    lines (a copy: changing one later doesn't change the other). ↺ Clear asks first.
+  - *Play this block only*: Play repeats just the selected block, so you hear the
+    automation while you draw. Changes are heard at once while it plays: the drawn
+    volume is re-scheduled in place, with no restart and no gap. It switches itself
+    off when you leave the racks or go to Live, so it can never trap you on stage.
+- **Playing an arrangement**: the blocks play in order, joins land without clicks
+  (the same 4 ms edges as loops). The count-in leads into the first block. 1–9 jump
+  to a block on the next bar line. In Design, Play goes back to the start of the
+  block you're on; in Live it resumes. A strip of blocks shows above the timeline
+  (and on stage) with the playing one lit; the status shows e.g. "Chorus (3/7)".
+  When the last block ends, playback stops.
+- **Tap tempo, now a switch**: press **Tap tempo** to turn it on; only then do **T**
+  and the **Tap** pad count (a stray T can't change anything). The pad pulses on
+  every hit, from the key or the mouse. Tap 4 or more times *while the song plays*,
+  anywhere in the song; when you stop for a moment the song takes that tempo and
+  beat by itself, the click is switched on and carries on alone, and Tap tempo
+  switches off. **↺ 102** goes back to the count from before. Only the counting
+  changes (grid, click, count-in, snapping), never the music's speed. It is saved
+  with the song, so restarting it, moving to another song, or closing the app keeps
+  it. Tapping while stopped still shows "✓ x BPM" to apply by hand (no beat position).
+
+**How it was checked** (in the browser, against the dev engine)
+- Three named sections → arrangement Body · Intro · Body · Chorus · Chorus: blocks
+  played 0 → 1 → 2 in order, each 9.41 s (4 bars at 102 BPM), back to back.
+- Vocals drawn down to 15 % in a chorus: its gain read 0.15 through the block,
+  drums 1.0. Clear while playing → 1.0 within half a second, no restart; Ctrl+Z
+  brought the line back.
+- Play this block only: the selected block repeated (u went 0.96 → 0.02, same block).
+- Copy automation, then edit the copy: the original block kept its points.
+- Switching Sections → Loops gives the player its normal loops back and no
+  arrangement; back to Sections, the 5 blocks were still there.
+- Tap: T with the switch off did nothing. Five taps 0.6 s apart while playing → the
+  grid moved to about 98 BPM with the click on; ↺ restored 102 BPM and the old beat.
+- Loops Off while a loop plays: it went straight past the loop end (2.9 s).
+- Earlier features re-run: song queue and switch, Design/Live pause, bar-line pause,
+  zoom, grid lines all as before.
+
+---
+
 ## 1.5.1 · 2026-12-22: count-in at the song's real speed; hi-hat, snare or sticks
 
 **Why:** 顾平安 (two days before the gig): "the count-in doesn't sync with the bpm…

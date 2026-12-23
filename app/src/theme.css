@@ -125,6 +125,10 @@ button.on {
   color: #160632;
   border-color: var(--accent);
 }
+button.on:hover:not(:disabled) {
+  background: var(--accent); /* a chosen button stays readable under the mouse */
+  filter: brightness(1.08);
+}
 
 input[type="text"],
 input[type="search"],
@@ -1933,4 +1937,17 @@ button.icon.on-soft {
   margin-top: 8px;
   color: var(--text);
   cursor: pointer;
+}
+
+/* the two splits of a song */
+.clean-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  margin: 12px 0 16px;
+}
+.clean-split .small {
+  font-size: 12px;
 }

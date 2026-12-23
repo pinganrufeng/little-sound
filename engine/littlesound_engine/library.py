@@ -8,6 +8,10 @@ Layout of the data folder:
     projects/<id>/stems/<stem>.flac FLAC (16 or 24 bit, setting "stem_bits"), full length, starts at
                                     0:00; played in the app and used for exports. project.json
                                     "stem_gain" holds the gain for a stem stored turned down.
+    projects/<id>/stems-clean/, peaks-clean.json
+                                    the cleaner split, kept next to the first one. project.json "split"
+                                    says which of the two is in use ("stems" and "stem_gain" are that
+                                    one's); "sets" holds both lists.
     projects/<id>/tempo/            a tempo/key-changed copy for playback (one at a time)
     Songs split before 1.3 have stems/<stem>.wav (32-bit float) and preview/<stem>.wav (16-bit);
     compact() turns those into FLAC.
@@ -172,18 +176,64 @@ class Library:
     def delete(self, pid: str) -> None:
         shutil.rmtree(self.path(pid), ignore_errors=True)
 
+    # ---- two splits of one song: "first" and "clean" ------------------------
+    @staticmethod
+    def split_of(project: dict) -> str:
+        return project.get("split", "first")
+
+    def stems_dir(self, pid: str, split: str) -> str:
+        return self.path(pid, "stems" if split == "first" else f"stems-{split}")
+
+    def peaks_path(self, pid: str, split: str) -> str:
+        return self.path(pid, "peaks.json" if split == "first" else f"peaks-{split}.json")
+
+    def add_split(self, pid: str, split: str, stems: list[dict], gains: dict) -> dict:
+        """Remember a second split of this song. The one in use stays in use."""
+        p = self.get(pid)
+        sets = p.setdefault("sets", {})
+        sets.setdefault(self.split_of(p), {"stems": p["stems"], "stem_gain": p.get("stem_gain", {})})
+        sets[split] = {"stems": stems, "stem_gain": gains}
+        self.save(p)
+        return p
+
+    def use_split(self, pid: str, split: str) -> dict:
+        p = self.get(pid)
+        sets, now = p.get("sets", {}), self.split_of(p)
+        if split not in sets:
+            raise KeyError(split)
+        if split != now:
+            sets[now] = {"stems": p["stems"], "stem_gain": p.get("stem_gain", {})}
+            p.update(sets[split], split=split, rev=int(p.get("rev", 0)) + 1)  # new audio: players fetch it again
+            self.save(p)
+        return p
+
+    def delete_split(self, pid: str, split: str) -> dict:
+        p = self.get(pid)
+        if split not in p.get("sets", {}):
+            raise KeyError(split)
+        if split == self.split_of(p):
+            raise ValueError("This version is in use. Switch to the other one first.")
+        del p["sets"][split]
+        self.save(p)
+        shutil.rmtree(self.stems_dir(pid, split), ignore_errors=True)
+        if os.path.exists(self.peaks_path(pid, split)):
+            os.remove(self.peaks_path(pid, split))
+        return p
+
     def stem_path(self, pid: str, stem: str) -> str:
         """The stored stem: FLAC, or the 32-bit WAV of a song split before 1.3."""
         stem = os.path.basename(stem)
-        for p in (self.path(pid, "stems", f"{stem}.flac"), self.path(pid, "stems", f"{stem}.wav")):
+        d = self.stems_dir(pid, self.split_of(self.get(pid)))
+        for p in (os.path.join(d, f"{stem}.flac"), os.path.join(d, f"{stem}.wav")):
             if os.path.exists(p):
                 return p
         raise KeyError(stem)
 
-    def play_path(self, pid: str, stem: str) -> str:
+    def play_path(self, pid: str, stem: str, split: str | None = None) -> str:
         """What the app plays: the FLAC stem, or the 16-bit preview of an older song."""
         stem = os.path.basename(stem)
-        for p in (self.path(pid, "stems", f"{stem}.flac"), self.path(pid, "preview", f"{stem}.wav")):
+        split = split or self.split_of(self.get(pid))
+        for p in (os.path.join(self.stems_dir(pid, split), f"{stem}.flac"), self.path(pid, "preview", f"{stem}.wav")):
             if os.path.exists(p):
                 return p
         raise KeyError(stem)
@@ -198,7 +248,7 @@ class Library:
 
         with self._lock:
             p = self.get(pid)
-            if p.get("status") != "done":
+            if p.get("status") != "done" or self.split_of(p) != "first":
                 return 0
             bits = int(self.settings().get("stem_bits", 16))
             before = _dir_size(self.path(pid))

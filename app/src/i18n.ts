@@ -402,6 +402,27 @@ const en = {
   splitInstrumentalHelp: "Splits the instrumental into guitar, piano and keys & other, so you can mute just the part you play. Strings and pads stay in keys & other.",
   splittingInstrumental: "Splitting the instrumental",
   instrumentsMissing: "The instrument model is not installed.",
+  splitVersion: "Split",
+  splitFirst: "First split",
+  splitClean: "Cleaner split",
+  splitCompareHint: "Switch while it plays to compare. Both are kept.",
+  splitDelete: "Delete “{name}”…",
+  confirmDeleteSplit: "Delete “{name}” of this song? Its stems and the notes you corrected in it are removed; the version you are using stays.",
+  cleanStart: "Cleaner split",
+  cleanHelp: "Splits the whole song again with less guitar in the piano and less piano in the guitar. The first split stays.",
+  cleanNeedsModel: "Needs a model file you download yourself: see Settings.",
+  cleanWorking: "Making the cleaner split",
+  cleanAskTitle: "Make a cleaner split?",
+  cleanAsk: "This takes {time} on this computer (an estimate) and uses up to 4 GB of memory. You can keep using the app and stop at any time, but closing the app stops it too. Your first split stays as it is.",
+  cleanGo: "Start",
+  cleanModel: "Cleaner splitter (add-on)",
+  cleanModelNone: "No model loaded",
+  cleanModelLoading: "Checking the model and making a copy that needs less memory…",
+  cleanModelReady: "Ready to use",
+  cleanModelChoose: "Load model…",
+  cleanModelNote: "Works with the 6-stem “BS-RoFormer SW” model as one .onnx file (about 700 MB). Its makers have not published a licence, so it does not come with 小音: getting and using it is your own choice. The app keeps its own copy, so you can delete the download afterwards. Needs 8 GB of memory.",
+  confirmRemoveModel: "Remove the cleaner splitter's model from this app? Songs you already split with it keep their stems.",
+  confirmCancelSong: "Stop splitting “{name}”? The work done so far is thrown away and the song leaves the list. Your original file is not touched.",
   "instrumental-guitar": "Guitar",
   "instrumental-piano": "Piano",
   "instrumental-other": "Keys & other",
@@ -818,6 +839,27 @@ const zh: typeof en = {
   notesPh: "这首歌的备注（歌手的调、谁先开始……）",
   splitInstrumental: "拆分伴奏",
   splitInstrumentalHelp: "把伴奏拆成吉他、钢琴和其他乐器，这样你可以只静音自己要弹的部分。弦乐和铺底留在“其他乐器”里。",
+  splitVersion: "分离版本",
+  splitFirst: "第一次分离",
+  splitClean: "更干净的分离",
+  splitCompareHint: "播放时可以随时切换对比，两个版本都会保留。",
+  splitDelete: "删除“{name}”…",
+  confirmDeleteSplit: "删除这首歌的“{name}”？它的分轨和你在其中改过的音符会被删除；正在使用的版本会保留。",
+  cleanStart: "更干净的分离",
+  cleanHelp: "把整首歌重新分离一遍，钢琴里的吉他和吉他里的钢琴都会更少。第一次的分离会保留。",
+  cleanNeedsModel: "需要你自己下载的模型文件，请看设置。",
+  cleanWorking: "正在进行更干净的分离",
+  cleanAskTitle: "做一次更干净的分离？",
+  cleanAsk: "在这台电脑上{time}（估计），最多占用约 4 GB 内存。期间可以继续使用，也可以随时停止，但关闭软件也会让它停止。第一次的分离保持不变。",
+  cleanGo: "开始",
+  cleanModel: "更干净的分离器（附加）",
+  cleanModelNone: "还没有载入模型",
+  cleanModelLoading: "正在检查模型，并制作更省内存的副本…",
+  cleanModelReady: "可以使用",
+  cleanModelChoose: "载入模型…",
+  cleanModelNote: "支持 6 轨的“BS-RoFormer SW”模型，单个 .onnx 文件（约 700 MB）。作者没有公布许可证，所以小音不自带它：是否下载和使用由你自己决定。软件会保存自己的副本，之后可以删掉下载的文件。需要 8 GB 内存。",
+  confirmRemoveModel: "从软件中移除这个模型？已经用它分离的歌曲会保留分轨。",
+  confirmCancelSong: "停止分离“{name}”？已经完成的部分会被丢弃，这首歌会从列表中移除。你的原始文件不受影响。",
   splittingInstrumental: "正在拆分伴奏",
   instrumentsMissing: "没有安装乐器模型。",
   "instrumental-guitar": "吉他",
@@ -853,6 +895,16 @@ export function formatEta(sec: number | null, t: Strings, lang: Lang): string {
   const m = Math.floor(sec / 60);
   const s = Math.round(sec % 60);
   return lang === "zh" ? `${t.left} ${m} 分 ${s} 秒` : `${m}m ${s}s ${t.left}`;
+}
+
+/** "about 1 h 20 min", for estimates */
+export function roughTime(sec: number, lang: Lang): string {
+  const min = Math.max(1, Math.round(sec / 60));
+  const m = min < 20 ? min : Math.round(min / 5) * 5;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (lang === "zh") return `大约需要${h ? ` ${h} 小时` : ""}${r || !h ? ` ${r} 分钟` : ""}`;
+  return `about ${h ? `${h} h` : ""}${h && r ? " " : ""}${r || !h ? `${r} min` : ""}`;
 }
 
 export function formatBytes(n: number | null | undefined): string {

@@ -17,6 +17,7 @@ interface Ctx {
   settings: Settings | null;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   health: Health | null;
+  refreshHealth: () => void;
   go: (r: Route) => void;
   jobs: Job[];
   refreshJobs: () => void;
@@ -111,6 +112,10 @@ export default function App() {
     api.jobs().then(setJobs).catch(() => {});
   }, []);
 
+  const refreshHealth = useCallback(() => {
+    api.health().then(setHealth).catch(() => {});
+  }, []);
+
   // poll the queue while something is running
   useEffect(() => {
     if (!ready) return;
@@ -130,7 +135,7 @@ export default function App() {
   }, []);
 
   const t = strings[lang];
-  const ctx: Ctx = { lang, t, setLang, settings, updateSettings, health, go, jobs, refreshJobs, pending, setPending, nowPlaying, setNowPlaying, player, forgetProject };
+  const ctx: Ctx = { lang, t, setLang, settings, updateSettings, health, refreshHealth, go, jobs, refreshJobs, pending, setPending, nowPlaying, setNowPlaying, player, forgetProject };
   const onProject = route.name === "project";
 
   if (splash) {

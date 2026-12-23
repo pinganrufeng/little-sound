@@ -35,7 +35,7 @@ class Hearing:
     def __init__(self, lib: Library, grid):
         self.lib = lib
         self.grid = grid  # pid -> {"bpm", "offset"}
-        self.tasks: dict[tuple[str, str], Task] = {}
+        self.tasks: dict[tuple[str, str, str], Task] = {}  # (song, what, which split)
         self.lock = threading.Lock()  # guards `tasks` and the files
         self.one = threading.Lock()  # one song is listened to at a time
 
@@ -52,25 +52,33 @@ class Hearing:
 
     def _key(self, project: dict, what: str) -> dict:
         """What the result depends on: if this changes, it is worked out again."""
-        key = {"version": VERSION, "rev": project.get("rev", 0)}
+        # rev: your own stems were moved. (Switching between two splits also raises it, but
+        # each split keeps its own notes, and the chords belong to the song.)
+        key = {"version": VERSION, "rev": project.get("rev", 0) if project.get("kind") == "own" else 0}
         if what == CHORDS:
             g = self.grid(project["id"])
             key["bpm"], key["offset"] = g["bpm"], round(float(g["offset"] or 0), 3)
         return key
 
-    def _file(self, pid: str, what: str) -> str:
-        return self.lib.path(pid, "hearing", os.path.basename(what) + ".json")
+    def _split(self, project: dict, what: str) -> str:
+        return "first" if what == CHORDS else self.lib.split_of(project)
 
-    def _load(self, pid: str, what: str) -> dict:
+    def _file(self, project: dict, what: str) -> str:
+        split = self._split(project, what)
+        folder = ["hearing"] if split == "first" else ["hearing", split]
+        return self.lib.path(project["id"], *folder, os.path.basename(what) + ".json")
+
+    def _load(self, project: dict, what: str) -> dict:
         try:
-            with open(self._file(pid, what), encoding="utf-8") as f:
+            with open(self._file(project, what), encoding="utf-8") as f:
                 return json.load(f)
         except (OSError, json.JSONDecodeError):
             return {}
 
-    def _save(self, pid: str, what: str, doc: dict) -> None:
-        os.makedirs(self.lib.path(pid, "hearing"), exist_ok=True)
-        self.lib._write_json(self._file(pid, what), doc)
+    def _save(self, project: dict, what: str, doc: dict) -> None:
+        path = self._file(project, what)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.lib._write_json(path, doc)
 
     # ---- calls ----
     def get(self, pid: str, what: str, start: bool = False) -> dict:
@@ -81,11 +89,12 @@ class Hearing:
         if what != CHORDS and not self._pitched(project, what):
             raise ValueError("Drums have no notes to show.")
         key = self._key(project, what)
+        me = (pid, what, self._split(project, what))
         with self.lock:
-            task = self.tasks.get((pid, what))
+            task = self.tasks.get(me)
             if task and task.error is None:
                 return {"state": "working", "progress": round(task.progress, 3)}
-            doc = self._load(pid, what)
+            doc = self._load(project, what)
             if doc.get("edited") is not None or doc.get("key") == key:
                 edited = doc.get("edited") is not None
                 return {"state": "done", "items": doc["edited"] if edited else doc["heard"], "edited": edited}
@@ -93,24 +102,24 @@ class Hearing:
                 return {"state": "error", "error": task.error}
             if not start:
                 return {"state": "none"}
-            task = self.tasks[(pid, what)] = Task()
+            task = self.tasks[me] = Task()
         threading.Thread(target=self._run, args=(task, project, what, key), daemon=True).start()
         return {"state": "working", "progress": 0.0}
 
     def cancel(self, pid: str, what: str) -> None:
-        task = self.tasks.get((pid, what))
+        task = self.tasks.get((pid, what, self._split(self.lib.get(pid), what)))
         if task:
             task.cancel.set()
 
     def edit(self, pid: str, what: str, items: list | None) -> dict:
         """Keep your corrected list; None goes back to what was heard."""
-        self.lib.get(pid)
+        project = self.lib.get(pid)
         with self.lock:
-            doc = self._load(pid, what)
+            doc = self._load(project, what)
             if "heard" not in doc:
                 raise KeyError(what)
             doc["edited"] = None if items is None else self._clean(what, items)
-            self._save(pid, what, doc)
+            self._save(project, what, doc)
         return self.get(pid, what)
 
     @staticmethod
@@ -132,6 +141,7 @@ class Hearing:
     # ---- the work ----
     def _run(self, task: Task, project: dict, what: str, key: dict) -> None:
         pid = project["id"]
+        me = (pid, what, self._split(project, what))
         try:
             while not self.one.acquire(timeout=0.2):
                 if task.cancel.is_set():
@@ -144,17 +154,17 @@ class Hearing:
                 self.one.release()
             with self.lock:
                 if os.path.isdir(self.lib.path(pid)):  # not deleted meanwhile
-                    self._save(pid, what, {"key": key, "heard": heard, "edited": self._load(pid, what).get("edited")})
-                self.tasks.pop((pid, what), None)
+                    self._save(project, what, {"key": key, "heard": heard, "edited": self._load(project, what).get("edited")})
+                self.tasks.pop(me, None)
         except transcribe.CancelledError:
             with self.lock:
-                self.tasks.pop((pid, what), None)
+                self.tasks.pop(me, None)
         except Exception as e:
             print("hearing failed", pid, what, repr(e), flush=True)
             task.error = str(e) or type(e).__name__
 
-    def _audio(self, pid: str, stem: str) -> np.ndarray:
-        return audio_io.decode(self.lib.play_path(pid, stem), sr=transcribe.SR, mono=True)[0]
+    def _audio(self, project: dict, stem: str) -> np.ndarray:
+        return audio_io.decode(self.lib.play_path(project["id"], stem, self.lib.split_of(project)), sr=transcribe.SR, mono=True)[0]
 
     def _notes(self, task: Task, project: dict, stem: str) -> list:
         name = self._name(project, stem)
@@ -163,19 +173,18 @@ class Hearing:
         def step(f):
             task.progress = f
 
-        y = _level(self._audio(project["id"], stem))
+        y = _level(self._audio(project, stem))
         return transcribe.transcribe(y, MODEL, step, task.cancel.is_set, low=low, high=high)
 
     def _chords(self, task: Task, project: dict, key: dict) -> list:
         """From everything but the drums and the voice, with the bass heard by itself."""
-        pid = project["id"]
         ids = [s["id"] for s in project["stems"] if not s.get("parent")]  # the whole instrumental, not its parts
         is_ = lambda s, words: any(w in self._name(project, s) for w in words)
         bass = [s for s in ids if is_(s, RANGES[1][0])]
         rest = [s for s in ids if s not in bass and self._pitched(project, s) and not is_(s, VOICE)]
         if not rest:  # nothing else to go by (e.g. a song of voice and drums)
             rest = [s for s in ids if s not in bass and self._pitched(project, s)] or bass
-        y = self._sum(pid, rest)
+        y = self._sum(project, rest)
         share = 0.5 if bass else 1.0
 
         def first(f):
@@ -185,7 +194,7 @@ class Hearing:
             task.progress = 0.5 + f * 0.5
 
         notes = transcribe._activations(_level(y), MODEL, first, task.cancel.is_set)[0]
-        low = transcribe._activations(_level(self._sum(pid, bass)), MODEL, second, task.cancel.is_set)[0] if bass else None
+        low = transcribe._activations(_level(self._sum(project, bass)), MODEL, second, task.cancel.is_set)[0] if bass else None
         length = len(y) / transcribe.SR
         bpm = float(key["bpm"] or 0)
         beat = 60 / bpm if bpm else 0.5
@@ -195,8 +204,8 @@ class Hearing:
         times = np.concatenate([[0.0], np.arange(first_beat or beat, length, beat), [length]])
         return transcribe.find_chords(notes, times, low)
 
-    def _sum(self, pid: str, stems: list[str]) -> np.ndarray:
-        parts = [self._audio(pid, s) for s in stems]
+    def _sum(self, project: dict, stems: list[str]) -> np.ndarray:
+        parts = [self._audio(project, s) for s in stems]
         out = np.zeros(max(len(p) for p in parts), np.float32)
         for p in parts:
             out[: len(p)] += p

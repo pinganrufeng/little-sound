@@ -234,12 +234,14 @@ function PendingRow({ item, t, onName, onStart, onRemove }: { item: ImportItem; 
 
 function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Strings; lang: "en" | "zh"; onOpen: () => void; onCancel: () => void; onRetry: () => void }) {
   const active = ACTIVE.includes(job.state);
+  const [ask, setAsk] = useState(false);
   const label = { queued: t.waiting, decoding: t.decoding, separating: t.separating, saving: t.saving, done: t.done, error: t.error, cancelled: t.cancelled }[job.state];
   return (
     <div className="qitem card" style={{ gridTemplateColumns: "1fr auto" }}>
       <div>
         <div className="row">
           <b>{job.name}</b>
+          {job.kind !== "split" && <span className="muted">· {job.kind === "clean" ? t.splitClean : t.splitInstrumental}</span>}
           <span className={job.state === "error" ? "error-text" : "muted"}>· {label}</span>
           {active && job.state !== "queued" && <span className="muted">· {Math.round(job.progress * 100)}%</span>}
           {active && job.eta != null && job.state !== "queued" && <span className="muted">· {formatEta(job.eta, t, lang)}</span>}
@@ -258,8 +260,19 @@ function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Stri
             ▶ {t.listenNow}
           </button>
         )}
-        {active && <button onClick={onCancel}>{t.cancel}</button>}
-        {job.state === "error" && (
+        {active && <button onClick={() => setAsk(true)}>{t.cancel}</button>}
+        {ask && active && (
+          <Confirm
+            message={job.kind === "split" ? t.confirmCancelSong.replace("{name}", job.name) : t.confirmCancelSplit}
+            action={t.cancelSplit}
+            onNo={() => setAsk(false)}
+            onYes={() => {
+              setAsk(false);
+              onCancel();
+            }}
+          />
+        )}
+        {job.state === "error" && job.kind === "split" && (
           <button className="primary" onClick={onRetry}>
             ↻ {t.retry}
           </button>

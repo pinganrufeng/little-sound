@@ -68,6 +68,23 @@ try:
     kids = [s["id"] for s in proj["stems"] if s["parent"] == "instrumental"]
     assert kids == ["instrumental-guitar", "instrumental-piano", "instrumental-other"], proj["stems"]
     print(f"instrumental split in {time.time() - t1:.1f} s:", kids)
+    # the cleaner splitter, with a tiny stand-in for the model (the real one is never shipped)
+    fake = os.path.join(work, "clean-test.onnx")
+    subprocess.check_call([sys.executable, os.path.join(ROOT, "scripts", "make_test_clean_model.py"), fake])
+    call("POST", "/api/clean-model", {"path": fake})
+    while (cm := call("GET", "/api/health")["models"]["clean"])["state"] == "loading":
+        time.sleep(0.5)
+    assert cm["state"] == "ready" and not cm["error"], cm
+    cj = call("POST", f"/api/projects/{pid}/split-clean")
+    while (k := next(x for x in call("GET", "/api/jobs") if x["id"] == cj["id"]))["state"] not in ("done", "error", "cancelled"):
+        time.sleep(0.5)
+    assert k["state"] == "done", k
+    p2 = call("POST", f"/api/projects/{pid}/split", {"use": "clean"})
+    assert p2["split"] == "clean" and len(p2["stems"]) == 7, p2
+    assert not os.path.exists(os.path.join(work, "data", "projects", pid, "clean-work")), "work files left behind"
+    p2 = call("POST", f"/api/projects/{pid}/split", {"use": "first"})
+    assert p2["stems"] == proj["stems"], p2["stems"]
+    print("cleaner splitter: loaded, split, switched and switched back:", cm)
     # what it hears: notes of a stem and the chords
     for what in ("bass", "chords"):
         t2 = time.time()

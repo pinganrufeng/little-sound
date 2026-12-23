@@ -164,7 +164,14 @@ export class LivePlayer {
   }
 
   /** Swap in other audio for the same song (a tempo or key change), carrying on from `pos`. */
-  replaceBuffers(buffers: Record<string, AudioBuffer>, pos: number, loops: LiveLoop[], blocks: ArrBlock[] | null = null) {
+  replaceBuffers(
+    buffers: Record<string, AudioBuffer>,
+    pos: number,
+    loops: LiveLoop[],
+    blocks: ArrBlock[] | null,
+    gains: Record<string, number>,
+    levels: Record<string, StemLevel>,
+  ) {
     const wasPlaying = this.playing;
     this.holdPlace();
     const keep = { active: this.active, passes: this.passes };
@@ -172,9 +179,23 @@ export class LivePlayer {
     this.duration = 0;
     for (const [id, buffer] of Object.entries(buffers)) {
       const ch = this.channels.get(id);
-      if (ch) ch.buffer = buffer;
+      if (ch) {
+        ch.buffer = buffer;
+        ch.base = gains[id] ?? 1;
+      } else {
+        // a stem the song didn't have: it was split further, or the other split is used
+        const gain = this.ctx.createGain();
+        gain.connect(this.fadeGain);
+        this.channels.set(id, { buffer, gain, base: gains[id] ?? 1, level: levels[id] ?? { volume: 1, mute: false, solo: false } });
+      }
       this.duration = Math.max(this.duration, buffer.duration);
     }
+    for (const [id, ch] of [...this.channels])
+      if (!(id in buffers)) {
+        ch.gain.disconnect();
+        this.channels.delete(id);
+      }
+    this.applyLevels();
     this.loops = loops;
     this.arrangement = blocks && blocks.length ? blocks.filter((b) => b.end - b.start > 0.05) : null;
     this.paused = Math.min(pos, this.duration);

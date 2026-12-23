@@ -10,6 +10,7 @@ import { formatTime } from "../i18n";
 import TempoBox from "../components/TempoBox";
 import ShiftPanel from "../components/ShiftPanel";
 import Confirm from "../components/Confirm";
+import CleanSplit from "../components/CleanSplit";
 import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 
 const METRO_KEY = "littlesound.metronome";
@@ -47,8 +48,9 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   // what to keep when switching from the live split to the finished one
   const carry = useRef<{ pos: number; playing: boolean; states: Record<string, StemState> } | null>(null);
   const live = project?.status === "processing";
-  const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled" && j.kind !== "instruments");
-  const instJob = jobs.find((j) => j.project_id === id && j.kind === "instruments" && j.state !== "cancelled");
+  const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled" && j.kind === "split");
+  const cleanJob = jobs.filter((j) => j.project_id === id && j.kind === "clean" && j.state !== "cancelled").pop(); // the latest one
+  const instJob = jobs.filter((j) => j.project_id === id && j.kind === "instruments" && j.state !== "cancelled").pop();
   const instBusy = !!instJob && ["queued", "decoding", "separating", "saving"].includes(instJob.state);
   // the instrumental was split further: reload with its parts, keeping position and levels
   const instDone = instJob?.state === "done";
@@ -59,6 +61,22 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     setVersion((v) => v + 1);
   }, [instDone]); // eslint-disable-line react-hooks/exhaustive-deps
   const jobDone = job?.state === "done";
+  // the other split was chosen: reload the stems, keeping position and levels
+  useEffect(() => {
+    const on = (e: Event) => {
+      const np = (e as CustomEvent<Project>).detail;
+      if (np.id !== id) return;
+      const m = mixer.current;
+      if (m && np.rev !== project?.rev) {
+        if (m.ids.length) carry.current = { pos: (m.position() * applied) / (grid?.bpm || applied || 1), playing: m.playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+        setNotesOpen(null);
+        setVersion((v) => v + 1);
+      }
+      setProject(np);
+    };
+    window.addEventListener("song-changed", on);
+    return () => window.removeEventListener("song-changed", on);
+  });
 
   useEffect(() => {
     const m = new Mixer();
@@ -380,6 +398,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
             </button>
           </div>
 
+          {!live && project.kind !== "own" && <CleanSplit project={project} job={cleanJob} onStop={setCancelAsk} />}
           {chordsOn && !live && loaded && <ChordBar {...heardAt} onClose={() => setChordsOn(false)} />}
           <div className="stems">
             {(live ? STEMS : playStems(project)).map((stem) => {

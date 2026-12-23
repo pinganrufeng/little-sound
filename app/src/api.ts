@@ -88,7 +88,7 @@ export interface ImportItem {
 
 export interface Job {
   id: string;
-  kind: "split" | "instruments";
+  kind: "split" | "instruments" | "clean";
   project_id: string;
   name: string;
   state: "queued" | "decoding" | "separating" | "saving" | "done" | "error" | "cancelled";
@@ -115,6 +115,9 @@ export interface Project {
   kind?: "own";
   /** your own stems moved in time: seconds, + = later */
   stem_shift?: Record<string, number>;
+  /** which split is in use (none: the first), and every split kept for this song */
+  split?: "first" | "clean";
+  sets?: Partial<Record<"first" | "clean", { stems: StemInfo[] }>>;
   /** bumps when a stem's audio changes */
   rev?: number;
   status: "processing" | "done" | "error";
@@ -270,10 +273,18 @@ export interface Settings {
   controls?: Controls;
 }
 
+/** the cleaner splitter's model, loaded by the user; speed: seconds of work per second of song */
+export interface CleanModel {
+  state: "none" | "loading" | "ready";
+  error: string | null;
+  size: number;
+  speed: number;
+}
+
 export interface Health {
   version: string;
   device: { gpu: boolean; provider: string; label: string };
-  models: { dir: string; hq: boolean; htdemucs: boolean; mdx: boolean; instruments?: boolean };
+  models: { dir: string; hq: boolean; htdemucs: boolean; mdx: boolean; instruments?: boolean; clean?: CleanModel };
   data_dir: string;
 }
 
@@ -338,6 +349,11 @@ export const api = {
   stopHearing: (id: string, what: string) => req<{ ok: boolean }>("DELETE", hearPath(id, what)),
   editHeard: (id: string, what: string, items: (Note | Chord)[] | null) => req<Heard>("PUT", hearPath(id, what), { items }),
   splitInstrumental: (id: string) => req<Job>("POST", `/api/projects/${id}/split-instrumental`),
+  loadCleanModel: (path: string) => req<CleanModel>("POST", "/api/clean-model", { path }),
+  removeCleanModel: () => req<CleanModel>("DELETE", "/api/clean-model"),
+  splitClean: (id: string) => req<Job>("POST", `/api/projects/${id}/split-clean`),
+  useSplit: (id: string, use: "first" | "clean") => req<Project>("POST", `/api/projects/${id}/split`, { use }),
+  deleteSplit: (id: string, name: "first" | "clean") => req<Project>("DELETE", `/api/projects/${id}/split/${name}`),
   ownStemFile: (file: File) => {
     const fd = new FormData();
     fd.append("file", file, file.name);
@@ -374,6 +390,13 @@ export async function pickFiles(): Promise<string[] | null> {
   const r = await open({ multiple: true, filters: [{ name: "Audio / Video", extensions: AUDIO_EXT }] });
   if (!r) return [];
   return Array.isArray(r) ? r : [r];
+}
+
+export async function pickModel(): Promise<string | null> {
+  if (!isTauri) return window.prompt("Path of the .onnx file (development)");
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ multiple: false, filters: [{ name: "ONNX", extensions: ["onnx"] }] });
+  return typeof r === "string" ? r : null;
 }
 
 export async function pickFolder(): Promise<string | null> {

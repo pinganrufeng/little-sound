@@ -32,6 +32,7 @@ unzip it and run `Little Sound_x.y.z_x64-setup.exe`. You need about 2 GB free on
 | **Split further** | The instrumental into guitar, piano and keys & other. |
 | **Sections & arrangement** | Project mode: mark and name the parts of a song, line them up in any order (a chorus twice, a body again…), and draw each stem's volume, filter and pan per part. Export the result as one file (WAV, FLAC, MP3…). Repeat or hold a part until you press Enter, and keep several versions (Full, Short) of one song. |
 | **Foot pedal & MIDI** | Project mode: teach the app a USB foot pedal or a key of a MIDI keyboard for play/pause, go on, next song and more. Works with pedals that type keys and pedals that send MIDI. |
+| **Cleaner split (add-on)** | A second split with far less piano in the guitar and guitar in the piano. Needs a model file you download yourself (its makers published no licence, so it is not included) and 8 GB of memory. Both splits are kept: switch between them while the song plays. |
 | **Notes & chords** | Click ♪ on an instrument to see the notes it plays, and turn on Chords to see them move with the song. Wrong ones can be corrected by hand. |
 | **Import my stems** | Already have the stems? Make a song from them (any number, a whole folder at once), names and colours guessed from the file names. Move a stem that is out of place earlier or later, by beat, by ms or with auto-align. |
 | **History** | Every split saved on your machine. Search, rename, re-export, delete, and a storage meter. |

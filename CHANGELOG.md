@@ -8,6 +8,48 @@ Newest first.
 
 ---
 
+## 2.1.0 · 2026-12-23: the cleaner split, as an add-on
+
+**Why:** the guitar and piano parts still leaked into each other. 顾平安 heard the test clips of
+a better model ("Bro this is mad") and chose to have it as an add-on, because nobody has
+published a licence for it.
+
+**What we found**
+- The model (BS-RoFormer SW, 6 stems) needed 10.4 GB. Most of that was ONNX Runtime holding
+  on to old buffers. Without that, and with the attention over time done one frequency band at
+  a time, it needs under 4 GB. The scores and figures are under "Still to come" below.
+- Blocks that overlap by 10% instead of 50% make it about 1.8 times faster, with nearly the
+  same or better scores on four test clips.
+- A song could hold only one split, so a better one would have had to replace the old one.
+
+**What changed**
+- **Settings → Cleaner splitter (add-on):** load the model file you downloaded. The app checks
+  it and keeps its own copy that needs less memory (about 700 MB on disk). The app does not
+  include the model, host it or link to it. Needs 8 GB of memory.
+- **✨ Cleaner split** on the song page: says roughly how long it will take before it starts,
+  shows progress, and can be stopped at any time, even in the middle of a block.
+- **Both splits are kept.** Switch between "First split" and "Cleaner split" while the song
+  plays. Position, volumes and mutes stay. Playback, waveforms, export, key changes, notes and
+  Project mode all follow. Each split has its own notes; the chords belong to the song.
+- Either split that is not in use can be deleted to free space, after "Are you sure?".
+- Stopping a split from the queue on the Home page now asks "Are you sure?" too.
+- Fixed: in Project mode, splitting the instrumental further while the song was open left the
+  old instrumental playing; the new parts were only heard after opening the song again.
+- Fixed: a chosen button (S, M, chips) was hard to read while the mouse was on it.
+- Fixed: after a failed or finished further split, starting it again showed the old result.
+
+**How it was checked**
+- With a small stand-in model: 20 checks of the engine (the first split's files stay identical,
+  notes and key changes are kept apart, stopping leaves nothing behind) and 11 in the real
+  screens, plus 5 in Project mode while playing. The same stand-in now tests every installer.
+- With the real model: the whole of 平凡之路 (5:06) took 11 minutes on 4 cloud cores, with a
+  peak of 3.7 GB. The stems have the right length and add back up to the song (difference
+  about 33 dB below the music, 24 dB at worst). Stopping mid-block took 0.2 s.
+- The older playback, arrangement, pedal, notes and export tests were run again: all passed.
+- Not tested: the real model on Windows, and its speed on the E7440.
+
+---
+
 ## 2.0.0 · 2026-12-23: it shows what it hears
 
 **Why:** 顾平安's idea: click an instrument and see the notes it plays, and the chords of the
@@ -712,8 +754,8 @@ Added during planning:
 - ~~Home subtitle "Let's cook" (中文: 开整！)~~ done in 1.3.0
 - ~~About: remove "No account, no uploads."~~ done in 1.3.0
 - A few colour themes, each with touches of purple.
-- A cleaner guitar/piano splitter, and electric piano (EP) as its own part if an open model can do it (after the gig, decided 2026-12-20).
-  - **Tested 2026-12-23 (not built in yet): BS-RoFormer SW**, 6 stems, ONNX port `koidn/bs-roformer-sw-onnx`, against the 1.7.0 chain with its shipped models.
+- A cleaner guitar/piano splitter that can be included, and electric piano (EP) and strings as their own parts, if a licensed open model appears. (2.1.0 has the add-on.)
+  - **Tested 2026-12-23, in 2.1.0 as an add-on: BS-RoFormer SW**, 6 stems, ONNX port `koidn/bs-roformer-sw-onnx`, against the 1.7.0 chain with its shipped models.
     - 10 clips of 13.35 s from Slakh2100 (computer-made music, true stems known; the model may have been trained on it). Median SDR, 1.7.0 → SW: piano 4.3 → 15.1 dB, guitar 4.0 → 13.1, bass 10.8 → 17.5, drums 13.2 → 18.5. EP reaching the piano stem 68% → 96%; EP leaking into guitar 12% → 2%; strings leaking into guitar and piano 28–55% → 4–6%. One clip (Track02000) got worse: guitar 1.9 → 0.0 dB, most of it in "other".
     - Real songs (40 s each of 平凡之路, My Heart Will Go On, You Are the Reason, Rather Be): before/after clips made for listening; no true stems, so no scores.
     - Speed on 4 cloud cores: 171–251 s per 40 s of music, against 74–89 s for the whole 1.7.0 chain (about 2.5× slower).
@@ -724,6 +766,5 @@ Added during planning:
     - Not measured: the E7440's speed with it.
     - No strings stem: strings go to "other". No licence is stated by the model's author, so it is for private testing until that is settled.
 - **Own stems, next steps** (first version in 1.5.0): trim a stem's start/end; add the full song as a reference so auto-align can match each stem against the mix it came from; click and guide stems sent only to the band's earphones through a USB audio interface; replace one separated stem with your own recording. Full cut/splice editing belongs in Studio mode.
-- Every delete asks "Are you sure?" first, in a proper dialog with the usual warning ("This can't be undone") and a red Delete button. Today two deletes use a plain system pop-up with no warning, and removing a song from the queue has no question at all.
 
 - **V3:** Sample and Reference workspaces.

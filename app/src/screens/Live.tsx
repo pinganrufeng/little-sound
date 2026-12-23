@@ -377,7 +377,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
         const r = song.bpm && g?.bpm ? song.bpm / g.bpm : 1;
         if (sameSong && pl.ids.length) {
           const songPos = pl.position() * oldRatio;
-          pl.replaceBuffers(loaded.buffers, songPos / r, toLoops(song, r), toBlocks(song, r));
+          pl.replaceBuffers(loaded.buffers, songPos / r, toLoops(song, r), toBlocks(song, r), proj.stem_gain ?? {}, levels(song, proj));
         } else {
           pl.setSong(loaded.buffers, proj.stem_gain ?? {}, levels(song, proj));
           pl.block = 0;
@@ -453,12 +453,22 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   }, [playing]);
 
   // jobs: splitting an instrumental
-  const instJob = song ? jobs.find((j) => j.project_id === song.pid && j.kind === "instruments" && j.state !== "cancelled") : undefined;
+  const instJob = song ? jobs.filter((j) => j.project_id === song.pid && j.kind === "instruments" && j.state !== "cancelled").pop() : undefined;
   const instBusy = !!instJob && BUSY.includes(instJob.state);
   useEffect(() => {
     if (instJob?.state !== "done" || !song) return;
     api.project(song.pid).then((p) => setProjects((x) => ({ ...x, [p.id]: p })));
   }, [instJob?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the song page switched to the other split: show its stems and waveforms here too
+  useEffect(() => {
+    const on = (e: Event) => {
+      const p = (e as CustomEvent<Project>).detail;
+      setProjects((x) => (x[p.id] ? { ...x, [p.id]: p } : x));
+      api.peaks(p.id).then((pk) => setPeaks((x) => (x[p.id] ? { ...x, [p.id]: pk } : x)), () => {});
+    };
+    window.addEventListener("song-changed", on);
+    return () => window.removeEventListener("song-changed", on);
+  }, []);
 
   // ---- transport ----
   const toggle = async () => {

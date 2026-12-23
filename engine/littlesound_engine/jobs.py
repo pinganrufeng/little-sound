@@ -15,6 +15,7 @@ from . import analysis, audio_io
 from .device import total_ram_bytes
 from .library import Library
 from .separators.base import CancelledError
+from .separators.clean_split import CleanModel
 
 # First-run guesses, in seconds of work per second of audio. Replaced by real
 # measurements after the first split on this computer.
@@ -76,7 +77,7 @@ def models_status(settings: dict) -> dict:
 class Job:
     def __init__(self, project_id: str, name: str, source: str, duration: float, kind: str = "split"):
         self.id = uuid.uuid4().hex[:10]
-        self.kind = kind  # split: a new song | instruments: split its instrumental further
+        self.kind = kind  # split: a new song | instruments: split its instrumental further | clean: the cleaner split
         self.project_id = project_id
         self.name = name
         self.source = source
@@ -105,10 +106,14 @@ class Job:
 class JobManager:
     def __init__(self, library: Library):
         self.lib = library
+        self.clean = CleanModel(library.root)
         self.jobs: dict[str, Job] = {}
         self.q: "queue.Queue[Job]" = queue.Queue()
         self._separator = None
         self._sep_key = None
+        for pid in os.listdir(library.projects_dir):  # the app was closed during a cleaner split
+            if os.path.isdir(library.path(pid, "clean-work")):
+                self._clear_clean_work(pid)
         threading.Thread(target=self._worker, daemon=True).start()
 
     def submit(self, project_id: str, name: str, source: str, duration: float, kind: str = "split") -> Job:
@@ -125,6 +130,10 @@ class JobManager:
             if job.kind == "split":
                 self.lib.delete(job.project_id)
         return job
+
+    def running(self, project_id: str, kind: str) -> Job | None:
+        return next((j for j in self.jobs.values() if j.project_id == project_id and j.kind == kind
+                     and j.state in ("queued", "decoding", "separating", "saving")), None)
 
     def list(self) -> list[dict]:
         return [j.to_dict() for j in self.jobs.values()]
@@ -152,6 +161,8 @@ class JobManager:
             try:
                 if job.kind == "instruments":
                     self._run_instruments(job)
+                elif job.kind == "clean":
+                    self._run_clean(job)
                 else:
                     self._run(job)
             except CancelledError:
@@ -171,6 +182,16 @@ class JobManager:
                     self.lib.save(p)
                 except KeyError:
                     pass
+            finally:
+                if job.kind == "clean":
+                    self._clear_clean_work(job.project_id)
+
+    def _clear_clean_work(self, pid: str) -> None:
+        import gc
+        import shutil
+
+        gc.collect()  # Windows can't delete a file that is still mapped
+        shutil.rmtree(self.lib.path(pid, "clean-work"), ignore_errors=True)
 
     def _run(self, job: Job):
         job.started = time.time()
@@ -271,9 +292,8 @@ class JobManager:
             raise ValueError("Split the song first.")
         if any(s.get("parent") == "instrumental" for s in p.get("stems", [])):
             raise ValueError("The instrumental is already split.")
-        for j in self.jobs.values():
-            if j.project_id == project_id and j.kind == "instruments" and j.state in ("queued", "decoding", "separating", "saving"):
-                return j
+        if j := self.running(project_id, "instruments"):
+            return j
         return self.submit(project_id, p["name"], "", float(p["info"]["duration"]), kind="instruments")
 
     def _run_instruments(self, job: Job):
@@ -333,6 +353,100 @@ class JobManager:
             sp = dict(self.lib.settings().get("speed", {}))
             sp[skey] = took / job.duration if skey not in sp else 0.5 * sp[skey] + 0.5 * took / job.duration
             self.lib.update_settings({"speed": sp})
+        job.progress = 1.0
+        job.eta = 0
+        job.state = "done"
+
+    # ---- the cleaner split (your own model file), kept next to the first one -------
+
+    def clean_status(self) -> dict:
+        return {**self.clean.status(), "speed": round(self._clean_speed(), 2)}
+
+    def _clean_speed(self) -> float:
+        """Seconds of work per second of song: measured, or guessed from this computer's other splits."""
+        sp = self.lib.settings().get("speed", {})
+        if "clean:cpu" in sp:
+            return sp["clean:cpu"]
+        hq = sp.get("hq:cpu")
+        return 1.35 * (hq + sp.get("instruments:cpu", 0.6 * hq)) if hq else 10.0
+
+    def submit_clean(self, project_id: str) -> Job:
+        p = self.lib.get(project_id)
+        if p.get("status") != "done":
+            raise ValueError("Split the song first.")
+        if p.get("kind") == "own":
+            raise ValueError("This song is made of your own stems.")
+        if "clean" in p.get("sets", {}):
+            raise ValueError("This song already has the cleaner split.")
+        if self.clean.status()["state"] != "ready":
+            raise ValueError("Load the cleaner splitter's model in Settings first.")
+        if j := self.running(project_id, "clean"):
+            return j
+        return self.submit(project_id, p["name"], "", float(p["info"]["duration"]), kind="clean")
+
+    def _whole_song(self, pid: str) -> np.ndarray:
+        src = self.lib.source_path(pid)
+        if src:
+            return audio_io.decode(src)
+        # the original was removed to save space: the first split's stems add back up to it
+        p = self.lib.get(pid)
+        gains = p.get("stem_gain", {})
+        tops = [s["id"] for s in p["stems"] if not s.get("parent")]
+        return sum(audio_io.decode(self.lib.play_path(pid, s)) * float(gains.get(s, 1.0)) for s in tops)
+
+    def _run_clean(self, job: Job):
+        import shutil
+
+        from .separators.clean_split import CleanSplitter
+
+        pid = job.project_id
+        job.started = time.time()
+        job.state = "decoding"
+        job.backend = CleanSplitter.name
+        job.eta = max(job.duration * self._clean_speed(), 5)
+        self._separator = None  # free the main models first: this one needs the memory
+        mix = self._whole_song(pid)
+        n = int(self.lib.get(pid).get("length_samples") or mix.shape[1])
+        mix = mix[:, :n] if mix.shape[1] >= n else np.pad(mix, ((0, 0), (0, n - mix.shape[1])))
+        work = self.lib.path(pid, "clean-work")
+        shutil.rmtree(work, ignore_errors=True)  # leftovers if the app was closed half-way
+        os.makedirs(os.path.join(work, "stems"))
+        job.state = "separating"
+        t0 = time.time()
+        expected = job.eta
+
+        def on_progress(frac: float):
+            job.progress = 0.02 + 0.93 * frac
+            el = time.time() - t0
+            job.eta = (el / frac * (1 - frac)) if frac > 0.05 else max(expected - el, 1)
+
+        parts = CleanSplitter(self.clean.path).separate(mix, work, on_progress, job.cancel_event.is_set)
+        took = time.time() - t0
+        del mix
+        job.state = "saving"
+        bits = int(self.lib.settings().get("stem_bits", 16))
+        stems, gains, peaks = [], {}, {}
+        kids = ["guitar", "piano", "other"]
+        for sid, names in [("vocals", ["vocals"]), ("drums", ["drums"]), ("bass", ["bass"]), ("instrumental", kids)] + [
+                (f"instrumental-{k}", [k]) for k in kids]:
+            audio = sum(np.asarray(parts[k]) for k in names)
+            g = audio_io.write_stem(os.path.join(work, "stems", f"{sid}.flac"), audio, bits)
+            if g > 1.0:
+                gains[sid] = g
+            peaks[sid] = analysis.peaks(audio, 6000)
+            stems.append({"id": sid, "parent": "instrumental" if sid.startswith("instrumental-") else None})
+            if job.cancel_event.is_set():
+                raise CancelledError()
+        self.lib.get(pid)  # deleted meanwhile: stop here
+        dest = self.lib.stems_dir(pid, "clean")
+        shutil.rmtree(dest, ignore_errors=True)  # never in use here: the song has no cleaner split yet
+        os.replace(os.path.join(work, "stems"), dest)
+        self.lib._write_json(self.lib.peaks_path(pid, "clean"), peaks)
+        self.lib.add_split(pid, "clean", stems, gains)
+        if job.duration > 30:
+            old = self.lib.settings().get("speed", {}).get("clean:cpu")
+            now = took / job.duration
+            self.lib.update_settings({"speed": {"clean:cpu": now if old is None else 0.5 * old + 0.5 * now}})
         job.progress = 1.0
         job.eta = 0
         job.state = "done"

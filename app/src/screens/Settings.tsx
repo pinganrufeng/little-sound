@@ -1,5 +1,8 @@
+import { useEffect, useState } from "react";
 import { useApp } from "../App";
-import { isTauri, pickFolder, type Settings } from "../api";
+import { api, isTauri, pickFolder, pickModel, type Settings } from "../api";
+import Confirm from "../components/Confirm";
+import { formatBytes } from "../i18n";
 import { FormatPicker } from "../components/ExportDialogs";
 
 export default function SettingsView() {
@@ -127,6 +130,7 @@ export default function SettingsView() {
               )}
             </div>
           </div>
+          <CleanModelField />
           <div className="field">
             <span className="muted">{t.updateCheck}</span>
             <label className="row">
@@ -154,6 +158,65 @@ export default function SettingsView() {
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+/** The cleaner splitter: an add-on whose model file you download and load yourself. */
+function CleanModelField() {
+  const { t, health, refreshHealth } = useApp();
+  const [asking, setAsking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const m = health?.models.clean;
+  const loading = m?.state === "loading";
+  useEffect(() => {
+    if (!loading) return;
+    const id = window.setInterval(refreshHealth, 1000);
+    return () => window.clearInterval(id);
+  }, [loading, refreshHealth]);
+  if (!m) return null;
+  const run = (p: Promise<unknown>) => {
+    setErr(null);
+    p.catch((e: Error) => setErr(e.message)).finally(refreshHealth);
+  };
+  return (
+    <div className="field">
+      <span className="muted">{t.cleanModel}</span>
+      <div>
+        <div className="row">
+          <span style={{ flex: 1 }}>{loading ? t.cleanModelLoading : m.state === "ready" ? `✓ ${t.cleanModelReady} (${formatBytes(m.size)})` : t.cleanModelNone}</span>
+          {m.state === "none" && (
+            <button
+              onClick={async () => {
+                const f = await pickModel();
+                if (f) run(api.loadCleanModel(f));
+              }}
+            >
+              {t.cleanModelChoose}
+            </button>
+          )}
+          {m.state === "ready" && (
+            <button className="ghost" onClick={() => setAsking(true)}>
+              {t.remove}
+            </button>
+          )}
+        </div>
+        {(err || m.error) && <div className="error-text">{err ?? m.error}</div>}
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+          {t.cleanModelNote}
+        </div>
+      </div>
+      {asking && (
+        <Confirm
+          message={t.confirmRemoveModel}
+          action={t.remove}
+          onNo={() => setAsking(false)}
+          onYes={() => {
+            setAsking(false);
+            run(api.removeCleanModel());
+          }}
+        />
+      )}
     </div>
   );
 }

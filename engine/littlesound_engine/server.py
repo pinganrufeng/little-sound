@@ -78,6 +78,10 @@ class ShiftIn(BaseModel):
     seconds: float
 
 
+class SplitIn(BaseModel):
+    use: str  # first | clean
+
+
 class HeardIn(BaseModel):
     items: list[list] | None = None  # None: back to what was heard
 
@@ -130,7 +134,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     def health():
         s = lib.settings()
         return {"version": __version__, "device": device.describe(s.get("device", "auto")),
-                "models": models_status(s), "data_dir": lib.root}
+                "models": {**models_status(s), "clean": jobs.clean_status()}, "data_dir": lib.root}
 
     @app.get("/api/settings", dependencies=[api])
     def get_settings():
@@ -229,18 +233,19 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
 
     @app.get("/api/projects/{pid}/peaks", dependencies=[api])
     def get_peaks(pid: str):
-        return FileResponse(lib.path(pid, "peaks.json"), media_type="application/json")
+        return FileResponse(lib.peaks_path(pid, lib.split_of(lib.get(pid))), media_type="application/json")
 
-    def _tag(bpm: float | None, st: float) -> str:
-        return f"{0 if bpm is None else round(float(bpm), 3):g}_{round(float(st), 3):g}"
+    def _tag(bpm: float | None, st: float, split: str) -> str:
+        return f"{0 if bpm is None else round(float(bpm), 3):g}_{round(float(st), 3):g}" + ("" if split == "first" else f"_{split}")
 
     @app.get("/api/projects/{pid}/audio/{stem}", dependencies=[api])
     def get_audio(pid: str, stem: str, bpm: float | None = None, st: float = 0.0):
         stem = os.path.basename(stem)
         if bpm is not None or abs(st) > 1e-6:
             # a tempo/key-changed copy made by POST /tempo
+            split = lib.split_of(lib.get(pid))
             for ext in ("flac", "wav"):
-                p = lib.path(pid, "tempo", _tag(bpm, st), f"{stem}.{ext}")
+                p = lib.path(pid, "tempo", _tag(bpm, st, split), f"{stem}.{ext}")
                 if os.path.exists(p):
                     return FileResponse(p, media_type=f"audio/{ext}")
             raise KeyError(f"{stem} at {bpm} BPM, {st:+g} st")
@@ -263,7 +268,8 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         ratio = body.bpm / float(project["bpm"]) if body.bpm is not None else 1.0
         stems = [s["id"] for s in project.get("stems", [])]
         root = lib.path(pid, "tempo")
-        folder = os.path.join(root, _tag(body.bpm, body.semitones))
+        split = lib.split_of(project)
+        folder = os.path.join(root, _tag(body.bpm, body.semitones, split))
         meta = os.path.join(folder, "tempo.json")
         with tempo_lock:
             try:
@@ -285,7 +291,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             os.makedirs(folder)
 
             def one(st):
-                audio_io.stretch(lib.play_path(pid, st), os.path.join(folder, f"{st}.flac"), ratio, semitones=body.semitones)
+                audio_io.stretch(lib.play_path(pid, st, split), os.path.join(folder, f"{st}.flac"), ratio, semitones=body.semitones)
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(one, stems))
@@ -470,6 +476,33 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     def split_instrumental(pid: str):
         """Split the instrumental further into guitar, piano and keys & other."""
         return jobs.submit_instruments(pid).to_dict()
+
+    # ---- the cleaner splitter (a model file you load yourself) --------------
+    @app.post("/api/clean-model", dependencies=[api])
+    def load_clean_model(body: PathIn):
+        return jobs.clean.install(body.path)
+
+    @app.delete("/api/clean-model", dependencies=[api])
+    def remove_clean_model():
+        if any(j.kind == "clean" and j.state in ("queued", "decoding", "separating", "saving") for j in jobs.jobs.values()):
+            raise ValueError("Wait for the current split to finish first.")
+        jobs.clean.remove()
+        return jobs.clean_status()
+
+    @app.post("/api/projects/{pid}/split-clean", dependencies=[api])
+    def split_clean(pid: str):
+        return jobs.submit_clean(pid).to_dict()
+
+    @app.post("/api/projects/{pid}/split", dependencies=[api])
+    def use_split(pid: str, body: SplitIn):
+        """Play, export and show the first or the cleaner split. Both stay on disk."""
+        if jobs.running(pid, "instruments"):
+            raise ValueError("Wait for the current split to finish first.")
+        return lib.use_split(pid, body.use)
+
+    @app.delete("/api/projects/{pid}/split/{name}", dependencies=[api])
+    def delete_split(pid: str, name: str):
+        return lib.delete_split(pid, name)
 
     # ---- Project mode (live sets) ------------------------------------------
     @app.get("/api/live", dependencies=[api])

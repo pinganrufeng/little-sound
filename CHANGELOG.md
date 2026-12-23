@@ -603,6 +603,12 @@ Added during planning:
 - ~~About: remove "No account, no uploads."~~ done in 1.3.0
 - A few colour themes, each with touches of purple.
 - A cleaner guitar/piano splitter, and electric piano (EP) as its own part if an open model can do it (after the gig, decided 2026-12-20).
+  - **Tested 2026-12-23 (not built in yet): BS-RoFormer SW**, 6 stems, ONNX port `koidn/bs-roformer-sw-onnx`, against the 1.7.0 chain with its shipped models.
+    - 10 clips of 13.35 s from Slakh2100 (computer-made music, true stems known; the model may have been trained on it). Median SDR, 1.7.0 → SW: piano 4.3 → 15.1 dB, guitar 4.0 → 13.1, bass 10.8 → 17.5, drums 13.2 → 18.5. EP reaching the piano stem 68% → 96%; EP leaking into guitar 12% → 2%; strings leaking into guitar and piano 28–55% → 4–6%. One clip (Track02000) got worse: guitar 1.9 → 0.0 dB, most of it in "other".
+    - Real songs (40 s each of 平凡之路, My Heart Will Go On, You Are the Reason, Rather Be): before/after clips made for listening; no true stems, so no scores.
+    - Speed on 4 cloud cores: 171–251 s per 40 s of music, against 74–89 s for the whole 1.7.0 chain (about 2.5× slower).
+    - Memory: about 10 GB peak, whatever ONNX Runtime options were tried (arena off, no prepacking, basic optimisation). Too much for an 8 GB laptop, so the attention has to be cut into smaller pieces first.
+    - No strings stem: strings go to "other". No licence is stated by the model's author, so it is for private testing until that is settled.
 - **Own stems, next steps** (first version in 1.5.0): trim a stem's start/end; add the full song as a reference so auto-align can match each stem against the mix it came from; click and guide stems sent only to the band's earphones through a USB audio interface; replace one separated stem with your own recording. Full cut/splice editing belongs in Studio mode.
 - Every delete asks "Are you sure?" first, in a proper dialog with the usual warning ("This can't be undone") and a red Delete button. Today two deletes use a plain system pop-up with no warning, and removing a song from the queue has no question at all.
 

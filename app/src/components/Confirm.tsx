@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useApp } from "../App";
 
 /** "Are you sure?" before anything is deleted. Enter does not confirm: the safe button has focus. */
@@ -13,7 +14,8 @@ export default function Confirm({ message, action, onYes, onNo, undoable }: { me
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onNo]);
-  return (
+  // on the page itself: inside a blurred card it would be centred on the card
+  return createPortal(
     <div className="backdrop" onClick={onNo}>
       <div className="dialog confirm" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <h2>{t.confirmTitle}</h2>
@@ -28,6 +30,7 @@ export default function Confirm({ message, action, onYes, onNo, undoable }: { me
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

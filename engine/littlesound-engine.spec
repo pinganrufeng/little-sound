@@ -10,7 +10,9 @@ try:  # Studio build: htdemucs through PyTorch
 except ImportError:
     pass
 
-a = Analysis(["run_engine.py"], pathex=["."], binaries=binaries, hiddenimports=hidden,
+a = Analysis(["run_engine.py"], pathex=["."], binaries=binaries,
+             datas=[("littlesound_engine/basic_pitch.onnx", "littlesound_engine"), ("littlesound_engine/basic_pitch-LICENSE.txt", "littlesound_engine")],
+             hiddenimports=hidden,
              excludes=["tkinter", "matplotlib", "IPython"], noarchive=False)
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="littlesound-engine", console=False,

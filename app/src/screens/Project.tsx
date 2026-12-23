@@ -10,8 +10,10 @@ import { formatTime } from "../i18n";
 import TempoBox from "../components/TempoBox";
 import ShiftPanel from "../components/ShiftPanel";
 import Confirm from "../components/Confirm";
+import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 
 const METRO_KEY = "littlesound.metronome";
+const CHORDS_KEY = "littlesound.chords";
 
 export default function ProjectView({ id, active = true }: { id: string; active?: boolean }) {
   const { t, go, jobs, setNowPlaying, player, health, refreshJobs } = useApp();
@@ -19,6 +21,8 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   const [peaks, setPeaks] = useState<Record<string, number[]>>({});
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [notesOpen, setNotesOpen] = useState<string | null>(null); // stem whose notes are shown
+  const [chordsOn, setChordsOn] = useState(() => localStorage.getItem(CHORDS_KEY) === "1");
   const [cancelAsk, setCancelAsk] = useState<string | null>(null); // job id of a split to stop
   const [states, setStates] = useState<Record<string, StemState>>({});
   const [pos, setPos] = useState(0);
@@ -241,6 +245,16 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   if (!project) return <div className="page muted">…</div>;
   const tempoChanged = !!grid && Math.abs(applied - grid.bpm) > 1e-6;
   const duration = live ? project.info.duration : mixer.current?.duration || project.info.duration;
+  // notes and chords are kept in the song's own time and key
+  const ratio = grid && applied ? applied / grid.bpm : 1;
+  const heardAt = {
+    pid: id,
+    rev: `${project.rev ?? 0}|${grid?.bpm ?? ""}|${grid?.offset ?? ""}`,
+    pos: pos * ratio,
+    songKey: project.key,
+    semitones: 0,
+    onSeek: (s: number) => seek(s / ratio / duration),
+  };
 
   return (
     <div className="page">
@@ -349,11 +363,24 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                 <TempoBox value={tempo} original={grid.bpm} busy={stretching} disabled={live} onChange={setTempo} onCommit={commitTempo} t={t} />
               </>
             )}
+            <button
+              className={chordsOn ? "on" : ""}
+              aria-pressed={chordsOn}
+              disabled={live}
+              title={t.hearChordsHelp}
+              onClick={() => {
+                localStorage.setItem(CHORDS_KEY, chordsOn ? "0" : "1");
+                setChordsOn(!chordsOn);
+              }}
+            >
+              {t.hearChords}
+            </button>
             <button className="primary" disabled={live} onClick={() => setDownloadAll(true)}>
               ⬇ {t.downloadAll}
             </button>
           </div>
 
+          {chordsOn && !live && loaded && <ChordBar {...heardAt} onClose={() => setChordsOn(false)} />}
           <div className="stems">
             {(live ? STEMS : playStems(project)).map((stem) => {
               const st = states[stem] ?? { volume: 1, pan: 0, solo: false, mute: false };
@@ -391,6 +418,17 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                       {stem === "instrumental" && !live && instBusy && instJob && (
                         <button className="icon ghost" title={t.cancelSplitHelp} aria-label={t.cancelSplit} onClick={() => setCancelAsk(instJob.id)}>
                           ✕
+                        </button>
+                      )}
+                      {!live && hasNotes(stem, project.stems.find((s) => s.id === stem)?.label ?? "") && (
+                        <button
+                          className={`icon ${notesOpen === stem ? "on" : ""}`}
+                          title={t.hearNotes}
+                          aria-label={`${t.hearNotes} (${stemLabel(project, stem, t)})`}
+                          aria-pressed={notesOpen === stem}
+                          onClick={() => setNotesOpen(notesOpen === stem ? null : stem)}
+                        >
+                          ♪
                         </button>
                       )}
                       {project.kind === "own" && !live && (
@@ -436,6 +474,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                       </button>
                     </div>
                   </div>
+                  {notesOpen === stem && !live && loaded && <NotesPanel {...heardAt} stem={stem} color={stemColor(project, stem)} grid={grid} onClose={() => setNotesOpen(null)} />}
                   {shiftOpen === stem && project.kind === "own" && (
                     <ShiftPanel
                       project={project}

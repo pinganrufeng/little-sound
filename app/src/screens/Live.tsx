@@ -6,7 +6,9 @@ import { api, arrOf, audioUrl, mapArrs, playStems, stemColor, stemLabel, withArr
 import { LivePlayer, type ArrBlock, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
 import ArrangementExport from "../components/ArrangementExport";
 import ArrangementRack from "../components/ArrangementRack";
+import { moveChord, usesFlats } from "../audio/names";
 import ControlsDialog from "../components/ControlsDialog";
+import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 import { actionFor, keyId, midi, type Action } from "../audio/controls";
 import Confirm from "../components/Confirm";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
@@ -14,17 +16,10 @@ import TempoBox from "../components/TempoBox";
 import { formatTime, type Strings } from "../i18n";
 
 const LOOP_COLORS = ["#ff6fb5", "#ffb84d", "#4dd4ff", "#8cf26a", "#c77dff", "#ff7a59", "#5ef0c8", "#ffe156", "#7d9cff", "#ff9ee0"];
-const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-const FLATS: Record<string, string> = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#" };
 const BUSY = ["queued", "decoding", "separating", "saving"];
 
 function transposeKey(key: string | null, st: number): string | null {
-  if (!key || !st) return key;
-  const root0 = key.length > 1 && "#b".includes(key[1]) ? key.slice(0, 2) : key.slice(0, 1);
-  const root = FLATS[root0] ?? root0;
-  const i = NOTES.indexOf(root);
-  if (i < 0) return key;
-  return NOTES[(((i + st) % 12) + 12) % 12] + key.slice(root0.length);
+  return key && st ? moveChord(key, st, usesFlats(key, st)) : key; // spelled like the chords
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -146,6 +141,8 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const [adding, setAdding] = useState(false);
   const [stage, setStage] = useState(false);
   const [ask, setAsk] = useState<{ message: string; action: string; run: () => void; undoable?: boolean } | null>(null);
+  const [notesOpen, setNotesOpen] = useState<string | null>(null); // stem whose notes are shown
+  const [chordsOn, setChordsOn] = useState(() => localStorage.getItem("littlesound.chords") === "1");
   const [pedals, setPedals] = useState(false); // the pedal / MIDI dialog
   const [exporting, setExporting] = useState(false); // the arrangement export dialog
   const [, setTick] = useState(0);
@@ -736,6 +733,24 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     }
   }
 
+  const heardAt = song &&
+    proj && {
+      pid: song.pid,
+      rev: `${proj.rev ?? 0}|${rawGrid?.bpm ?? ""}|${rawGrid?.offset ?? ""}`,
+      pos,
+      songKey: proj.key,
+      semitones: song.semitones,
+      onSeek: (s: number) => {
+        seeked.current = true;
+        pl?.seek(s / curRatio.current);
+        setTick((x) => x + 1);
+      },
+    };
+  const toggleChords = () => {
+    localStorage.setItem("littlesound.chords", chordsOn ? "0" : "1");
+    setChordsOn(!chordsOn);
+  };
+
   const matches = (s: LiveSong) => {
     const q = find.trim().toLowerCase();
     if (!q) return true;
@@ -986,6 +1001,9 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   </button>
                 )}
                 <div className="spacer" />
+                <button className={chordsOn ? "on" : ""} aria-pressed={chordsOn} title={t.hearChordsHelp} onClick={(e) => (e.currentTarget.blur(), toggleChords())}>
+                  {t.hearChords}
+                </button>
                 {!stage && grid && (
                   <>
                     <button
@@ -1071,6 +1089,8 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   </div>
                 )}
               </div>
+
+              {chordsOn && !loading && heardAt && <ChordBar key={song.pid} {...heardAt} big={stage} onClose={() => setChordsOn(false)} />}
 
               {adv && (!rack || stage) && (arr.length > 0 || (song.arrangements?.length ?? 0) > 1) && (
                 <div className="arr-strip card">
@@ -1430,6 +1450,17 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                         <button className={`icon ${l.solo ? "on" : ""}`} onClick={() => setMix(st, { solo: !l.solo })} title={t.solo} aria-pressed={l.solo}>
                           S
                         </button>
+                        {hasNotes(st, proj.stems.find((x) => x.id === st)?.label ?? "") && (
+                          <button
+                            className={`icon ${notesOpen === st ? "on" : ""}`}
+                            title={t.hearNotes}
+                            aria-label={`${t.hearNotes} (${stemLabel(proj, st, t)})`}
+                            aria-pressed={notesOpen === st}
+                            onClick={(e) => (e.currentTarget.blur(), setNotesOpen(notesOpen === st ? null : st))}
+                          >
+                            ♪
+                          </button>
+                        )}
                       </div>
                       {!stage && (
                         <input
@@ -1467,6 +1498,13 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   </button>
                 )}
               </div>
+
+              {notesOpen && stems.includes(notesOpen) && !loading && heardAt && !(adv && rack && !stage) && (
+                <div className="card notes-card">
+                  <b>{stemLabel(proj, notesOpen, t)}</b>
+                  <NotesPanel key={song.pid + notesOpen} {...heardAt} stem={notesOpen} color={stemColor(proj, notesOpen)} grid={rawGrid ?? null} onClose={() => setNotesOpen(null)} />
+                </div>
+              )}
 
               {(!stage || song.notes) && !(adv && rack && !stage) && (
                 <textarea

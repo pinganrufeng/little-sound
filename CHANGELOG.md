@@ -8,6 +8,46 @@ Newest first.
 
 ---
 
+## 2.0.0 · 2026-12-23: it shows what it hears
+
+**Why:** 顾平安's idea: click an instrument and see the notes it plays, and the chords of the
+song moving with the music. The question was whether it could keep up with a fast lick.
+
+**What we found**
+- Playback speed is no problem if the song is listened to once, beforehand. The model is
+  Spotify's Basic Pitch (Apache 2.0, 0.2 MB). On 4 cloud cores a 4-minute song took about
+  3 s per instrument and 6 s for the chords.
+- Accuracy is the limit. Its own settings drop every note shorter than 128 ms, which is
+  most of a fast lick. New settings, tuned on 20 real guitar recordings (GuitarSet) and
+  just as good on 20 others, find more of the quick notes (all 40: 62 → 79 % in solos,
+  65 → 71 % in strummed parts) with slightly fewer wrong ones.
+- On all 40 recordings: solos, 93 % of the notes found and 76 % of the shown notes right;
+  chords and strumming, 80 % and 82 %. These are clean guitars, and the model was trained
+  on part of the same collection. Separated stems will be worse.
+- Chords, on the strummed ones (guitar alone, many jazz chords): the right root and
+  major/minor 71 % of the time, the exact chord 42 %. The bass stem helps in a full song.
+
+**What changed**
+- **♪ on every instrument** except drums, on the song page and in Project mode: a piano
+  roll that moves with the music. Sounding notes light up, on the keys too. Shows 2 to 16
+  seconds; click to jump there.
+- **Chords**: the chord now, the next one and a moving strip. Large in Live mode.
+- Both follow the key and tempo you play in, and are spelled to fit the key (Bbm, not A#m).
+- Correct it by hand: rename a chord, start a new one at the playhead, join two; move a
+  note by a semitone or remove it. "Back to what it heard" undoes all of it, after asking.
+- Worked out once per song and kept with it. It can be stopped. Stems are only read.
+- Fixed: "Are you sure?" windows opened from inside a card are now centred in the window.
+
+**How it was checked**
+- 17 checks in the real screens passed, on both pages, with the stems' checksums the same
+  before and after. The test song's chords (Am F C G) were found correctly.
+- 40 s each of four real songs: You Are the Reason gave Bb Gm7 Dm Eb F, the end of My
+  Heart Will Go On gave Fm Eb C# Eb. Plausible for both, but not checked against a score.
+- Two quick corrections in a row could overwrite each other; found in testing and fixed.
+- Pedal and playback tests were run again: all passed. Speed on the E7440 not measured.
+
+---
+
 ## 1.9.0 · 2026-12-23: foot pedal and MIDI keyboard
 
 **Why:** 顾平安 plays piano while the app runs, so both hands are busy when a loop has to

@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from . import __version__, analysis, audio_io, device, exporter, own_stems
+from .hearing import Hearing
 from .jobs import JobManager, models_status
 from .library import Library
 from .live import LiveStore
@@ -75,6 +76,10 @@ class OwnSongIn(BaseModel):
 
 class ShiftIn(BaseModel):
     seconds: float
+
+
+class HeardIn(BaseModel):
+    items: list[list] | None = None  # None: back to what was heard
 
 
 class GridFixIn(BaseModel):
@@ -340,6 +345,26 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             lib.save(project)
             shutil.rmtree(lib.path(pid, "tempo"), ignore_errors=True)  # tempo copies were made from the old figure
         return {"bpm": project["bpm"], "offset": off}
+
+    # ---- what the app hears: notes of a stem, or "chords" --------------------
+    hearing = Hearing(lib, get_grid)
+
+    @app.get("/api/projects/{pid}/hear/{what}", dependencies=[api])
+    def heard(pid: str, what: str):
+        return hearing.get(pid, what)
+
+    @app.post("/api/projects/{pid}/hear/{what}", dependencies=[api])
+    def hear(pid: str, what: str):
+        return hearing.get(pid, what, start=True)
+
+    @app.delete("/api/projects/{pid}/hear/{what}", dependencies=[api])
+    def stop_hearing(pid: str, what: str):
+        hearing.cancel(pid, what)
+        return {"ok": True}
+
+    @app.put("/api/projects/{pid}/hear/{what}", dependencies=[api])
+    def edit_heard(pid: str, what: str, body: HeardIn):
+        return hearing.edit(pid, what, body.items)
 
     @app.get("/api/projects/{pid}/live/{stem}/{idx}", dependencies=[api])
     def get_live_block(pid: str, stem: str, idx: int):

@@ -285,6 +285,19 @@ export interface Storage {
   free: number | null;
 }
 
+/** start s, end s (song time), MIDI number, loudness 0…1 */
+export type Note = [number, number, number, number];
+/** start s, end s (song time), name */
+export type Chord = [number, number, string];
+export interface Heard {
+  state: "none" | "working" | "done" | "error";
+  progress?: number;
+  items?: (Note | Chord)[];
+  edited?: boolean;
+  error?: string;
+}
+const hearPath = (id: string, what: string) => `/api/projects/${id}/hear/${encodeURIComponent(what)}`;
+
 // ---------- calls ----------
 export const api = {
   health: () => req<Health>("GET", "/api/health"),
@@ -319,6 +332,11 @@ export const api = {
   fixGrid: (id: string, bpm: number, offset?: number) => req<{ bpm: number; offset: number }>("PUT", `/api/projects/${id}/grid`, { bpm, offset: offset ?? null }),
   setTempo: (id: string, bpm: number | null, semitones = 0) =>
     req<{ bpm: number | null; semitones: number; ratio: number }>("POST", `/api/projects/${id}/tempo`, { bpm, semitones }),
+  /** the notes of a stem, or "chords": what is known, begin listening, stop, keep a corrected list (null: back to what was heard) */
+  heard: (id: string, what: string) => req<Heard>("GET", hearPath(id, what)),
+  hear: (id: string, what: string) => req<Heard>("POST", hearPath(id, what)),
+  stopHearing: (id: string, what: string) => req<{ ok: boolean }>("DELETE", hearPath(id, what)),
+  editHeard: (id: string, what: string, items: (Note | Chord)[] | null) => req<Heard>("PUT", hearPath(id, what), { items }),
   splitInstrumental: (id: string) => req<Job>("POST", `/api/projects/${id}/split-instrumental`),
   ownStemFile: (file: File) => {
     const fd = new FormData();

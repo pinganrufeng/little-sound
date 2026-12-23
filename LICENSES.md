@@ -7,6 +7,7 @@
 | htdemucs_ft drums and bass (high-quality chain, converted to ONNX at build time) | Meta, `facebookresearch/demucs` | MIT | Same training-data question as htdemucs below. |
 | htdemucs_6s guitar and piano outputs ("split the instrumental", converted to ONNX at build time) | Meta, `facebookresearch/demucs` | MIT | Same training-data question as htdemucs below. |
 | htdemucs (optional "Studio" build) | Meta, `facebookresearch/demucs` | MIT | Same training-data question (MUSDB18-HQ plus Meta's internal tracks). The repository is archived; get legal advice before selling. |
+| Basic Pitch (`basic_pitch.onnx`, the notes and chords the app shows) | Spotify, `spotify/basic-pitch` 0.4.0 | Apache-2.0, weights included | Its licence and notice ship next to the model. |
 | FFmpeg | BtbN LGPL Windows build | LGPL 2.1+ | Ship `LICENSE-ffmpeg.txt` (the build script copies it), keep it as separate .exe files, and say in About that FFmpeg is used. Do not switch to a GPL build for a closed-source release. |
 | ONNX Runtime, DirectML | Microsoft | MIT | |
 | Tauri, React, FastAPI, Uvicorn, NumPy, soundfile | | MIT / Apache-2.0 / BSD | |

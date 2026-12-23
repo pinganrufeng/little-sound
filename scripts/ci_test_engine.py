@@ -68,6 +68,15 @@ try:
     kids = [s["id"] for s in proj["stems"] if s["parent"] == "instrumental"]
     assert kids == ["instrumental-guitar", "instrumental-piano", "instrumental-other"], proj["stems"]
     print(f"instrumental split in {time.time() - t1:.1f} s:", kids)
+    # what it hears: notes of a stem and the chords
+    for what in ("bass", "chords"):
+        t2 = time.time()
+        h = call("POST", f"/api/projects/{pid}/hear/{what}")
+        while h["state"] == "working":
+            time.sleep(0.5)
+            h = call("GET", f"/api/projects/{pid}/hear/{what}")
+        assert h["state"] == "done" and h["items"], h
+        print(f"heard {what} in {time.time() - t2:.1f} s:", h["items"][:4])
     # Project mode
     live = call("POST", "/api/live", {"name": "CI set"})
     live["songs"] = [{"pid": pid, "loops": [{"id": "a", "start": 1, "end": 3, "repeats": 2, "fade": 0, "color": "#fff"}]}]

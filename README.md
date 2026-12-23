@@ -31,6 +31,7 @@ unzip it and run `Little Sound_x.y.z_x64-setup.exe`. You need about 2 GB free on
 | **Project mode** | Sets of up to 50 songs for playing live. Each song keeps its own tempo, key, loops and mix. Numbered loops in colour that chain (plays × N, until cue, fade-out), snap grid, undo/redo, keyboard control and a stage view. |
 | **Split further** | The instrumental into guitar, piano and keys & other. |
 | **Sections & arrangement** | Project mode: mark and name the parts of a song, line them up in any order (a chorus twice, a body again…), and draw each stem's volume, filter and pan per part. Export the result as one file (WAV, FLAC, MP3…). Repeat or hold a part until you press Enter, and keep several versions (Full, Short) of one song. |
+| **Foot pedal & MIDI** | Project mode: teach the app a USB foot pedal or a key of a MIDI keyboard for play/pause, go on, next song and more. Works with pedals that type keys and pedals that send MIDI. |
 | **Import my stems** | Already have the stems? Make a song from them (any number, a whole folder at once), names and colours guessed from the file names. Move a stem that is out of place earlier or later, by beat, by ms or with auto-align. |
 | **History** | Every split saved on your machine. Search, rename, re-export, delete, and a storage meter. |
 | **Hardware** | Uses the GPU (DirectML or CUDA) when it can, and switches to the CPU by itself when the GPU can't cope. |

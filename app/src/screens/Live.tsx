@@ -6,6 +6,8 @@ import { api, arrOf, audioUrl, mapArrs, playStems, stemColor, stemLabel, withArr
 import { LivePlayer, type ArrBlock, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
 import ArrangementExport from "../components/ArrangementExport";
 import ArrangementRack from "../components/ArrangementRack";
+import ControlsDialog from "../components/ControlsDialog";
+import { actionFor, keyId, midi, type Action } from "../audio/controls";
 import Confirm from "../components/Confirm";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
 import TempoBox from "../components/TempoBox";
@@ -137,13 +139,14 @@ export default function LiveView({ active }: { active: boolean }) {
 // ---------------------------------------------------------------------------
 
 function SetView({ id, active, onClose, onGone }: { id: string; active: boolean; onClose: () => void; onGone: () => void }) {
-  const { t, jobs, refreshJobs, health, nowPlaying, player: songPlayer } = useApp();
+  const { t, jobs, refreshJobs, health, nowPlaying, player: songPlayer, settings } = useApp();
   const [doc, setDoc] = useState<LiveSet | null>(null);
   const [projects, setProjects] = useState<Record<string, Project>>({});
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [stage, setStage] = useState(false);
   const [ask, setAsk] = useState<{ message: string; action: string; run: () => void; undoable?: boolean } | null>(null);
+  const [pedals, setPedals] = useState(false); // the pedal / MIDI dialog
   const [exporting, setExporting] = useState(false); // the arrangement export dialog
   const [, setTick] = useState(0);
   const [loading, setLoading] = useState<string | null>(null); // what we're waiting for
@@ -611,14 +614,43 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     setBeforeTap(null);
   };
 
+  // ---- foot pedal, MIDI keyboard ----
+  const busyWithDialog = adding || !!ask || exporting || pedals;
+  const doAction = (a: Action) => {
+    const pl = player.current;
+    if (a === "play") toggle();
+    else if (a === "cue") pl?.cue();
+    else if (a === "start") (seeked.current = true), pl?.seek(pl.startAt);
+    else if (a === "next") step(1);
+    else if (a === "prev") step(-1);
+    else if (a === "switch") switchNow();
+    else if (a === "loops" && song) editSong(song.pid, (s) => ({ ...s, loopsOn: !s.loopsOn }));
+    else if (a === "tap" && !stage && tapOn) tap();
+    setTick((x) => x + 1);
+  };
+  const onMidi = useRef<(id: string) => void>(() => {});
+  onMidi.current = (id) => {
+    const a = active && !busyWithDialog ? actionFor(settings?.controls, id) : undefined;
+    if (a) doAction(a);
+  };
+  const usesMidi = Object.values(settings?.controls ?? {}).some((x) => x?.startsWith("midi:"));
+  useEffect(() => {
+    if (!active || !usesMidi) return; // nobody is asked for MIDI access who doesn't use it
+    midi.start();
+    return midi.onPress((id) => onMidi.current(id));
+  }, [active, usesMidi]);
+
   // ---- keyboard ----
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable) return;
-      if (adding || ask || exporting) return;
+      if (busyWithDialog) return;
       const pl = player.current;
+      // a key you gave to a pedal comes first; holding the pedal down counts once
+      const own = actionFor(settings?.controls, keyId(e));
+      if (own && !(e.key === "Enter" && e.shiftKey)) return e.preventDefault(), e.repeat ? undefined : doAction(own);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) return e.preventDefault(), doUndo();
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) return e.preventDefault(), doRedo();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") return e.preventDefault(), findBox.current?.focus();
@@ -820,6 +852,9 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
         </button>
         <button title={t.prepareSetHelp} onClick={prepareAll} disabled={!!preparing}>
           {preparing ? (preparing.done < preparing.total ? `${t.preparing} ${preparing.done}/${preparing.total}` : `✓ ${t.prepared}`) : t.prepareSet}
+        </button>
+        <button title={t.ctlHelp} onClick={() => setPedals(true)}>
+          {t.ctlButton}
         </button>
         <div className="seg" role="group" aria-label={t.modeLabel}>
           <button className={!stage ? "on" : ""} aria-pressed={!stage} title={t.designModeHelp} onClick={() => setStage(false)}>
@@ -1585,6 +1620,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
           }}
         />
       )}
+      {pedals && <ControlsDialog onClose={() => setPedals(false)} />}
       {exporting && pl && song && proj && <ArrangementExport player={pl} song={song} project={proj} name={arrName} onClose={() => setExporting(false)} />}
       {ask && (
         <Confirm message={ask.message} action={ask.action} undoable={ask.undoable} onNo={() => setAsk(null)} onYes={() => (setAsk(null), ask.run())} />

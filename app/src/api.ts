@@ -1,5 +1,7 @@
 // Talks to the local separation engine (127.0.0.1 only, per-launch token).
 
+import type { Controls } from "./audio/controls";
+
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 let base = "";
@@ -264,6 +266,8 @@ export interface Settings {
   models_dir: string | null;
   update_check: boolean;
   stem_bits?: 16 | 24;
+  /** foot pedal / MIDI: what each action listens to */
+  controls?: Controls;
 }
 
 export interface Health {

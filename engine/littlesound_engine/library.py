@@ -34,6 +34,7 @@ DEFAULT_SETTINGS = {
     "models_dir": None,
     "update_check": False,  # the only network feature; off by default and not used in v1
     "speed": {},  # measured seconds of processing per second of audio, per backend+device
+    "controls": {},  # Project mode: pedal / MIDI key per action, e.g. {"play": "midi:cc:64"}
     "stem_bits": 16,  # FLAC bit depth for stored stems: 16 (compact) or 24 (studio)
 }
 

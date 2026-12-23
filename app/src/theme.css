@@ -240,7 +240,9 @@ input[type="range"] {
 .page {
   max-width: 1180px;
   margin: 0 auto;
-  animation: fade-up 0.45s ease both;
+  /* "backwards", not "both": a finished animation that still holds a transform would
+     pin the dialogs inside to this page instead of the window */
+  animation: fade-up 0.45s ease backwards;
 }
 h1 {
   font-size: 28px;
@@ -1805,4 +1807,29 @@ button.icon.on-soft {
 }
 .arr-strip {
   align-items: center;
+}
+
+/* foot pedal / MIDI */
+.ctl-status {
+  font-size: 12.5px;
+  margin: 10px 0;
+}
+.ctl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.ctl-row {
+  display: grid;
+  grid-template-columns: 1fr 150px auto 32px;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+.ctl-row.learning,
+.ctl-row.hit {
+  border-color: var(--accent);
 }

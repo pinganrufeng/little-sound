@@ -8,6 +8,41 @@ Newest first.
 
 ---
 
+## 1.9.0 · 2026-12-23: foot pedal and MIDI keyboard
+
+**Why:** 顾平安 plays piano while the app runs, so both hands are busy when a loop has to
+end or the next song has to start.
+
+**What we found**
+- USB pedals come in two kinds. Many page-turner pedals act as a computer keyboard and
+  type Page Down or an arrow; others, and MIDI keyboards, send MIDI. Both are needed.
+- Pedals can be wired either way round (pressing sends 127 or 0), can bounce, and also
+  speak when they are let go.
+- Every dialog in a long page was centred on the page, not the window, so it could sit
+  too low (seen with this new dialog; the page's opening animation caused it).
+
+**What changed**
+- **Pedal / MIDI** button in Project mode: press Learn next to an action, then press the
+  pedal or key. Actions: play/pause, go on (Enter), back to start, next, previous, switch
+  to the lined-up song, loops on/off, tap tempo. It shows the MIDI devices it finds and
+  the last press it heard, so a pedal can be tested there.
+- One press does one action. Holding a pedal down, or a worn switch that bounces, counts
+  once. Letting go does nothing. The normal keys still work.
+- Settings are saved for the whole app and work after a restart. Removing one asks first.
+- MIDI access is only requested once you open the dialog or have learned a MIDI pedal.
+- Dialogs are centred in the window again.
+
+**How it was checked**
+- With a simulated MIDI device in the real app screen: 20 checks passed, including
+  learning, a restart, leaving a hold, lining up a song, and bouncing.
+- The message reader was tested by itself: normal and reversed pedals, half-pedalling,
+  notes, program changes, clock messages.
+- Playback and export tests were run again: all passed.
+- **Not tested: a real pedal or keyboard, and the Windows permission question.** The
+  app's web view should show its own Allow question for MIDI the first time.
+
+---
+
 ## 1.8.0 · 2026-12-23: your arrangement as one file
 
 **Why:** an arrangement only existed inside the app. 顾平安 asked to save it as one WAV,

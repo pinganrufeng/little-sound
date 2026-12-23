@@ -1698,3 +1698,111 @@ button.icon.on-soft {
     box-shadow: 0 0 0 0 transparent;
   }
 }
+
+/* ---- 1.7.0: repeats, links, several arrangements, whole-song lanes ---- */
+.times {
+  color: var(--accent);
+  margin-left: 4px;
+}
+.link-mark {
+  color: var(--accent);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.arr-main .row {
+  flex-wrap: wrap;
+}
+.arr-main button.small {
+  padding: 4px 8px;
+}
+.arr-name {
+  width: 150px;
+  background: var(--card);
+  border: 1px solid var(--accent);
+  color: inherit;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font: inherit;
+}
+.block-opts {
+  margin-top: 10px;
+  gap: 8px;
+}
+.block-opts .count {
+  min-width: 30px;
+  text-align: center;
+}
+.lanes {
+  overflow-x: auto;
+  padding: 0 7px 6px 0;
+}
+.lane-row {
+  grid-template-columns: 170px minmax(max-content, 1fr);
+}
+.lane-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--bg) 95%, var(--text));
+}
+.lane-label .nm {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lane-label select {
+  width: 46px;
+  padding: 2px 4px;
+}
+.lane {
+  display: flex;
+}
+.lane-seg {
+  position: relative;
+  min-width: 0;
+}
+.lane-seg + .lane-seg {
+  border-left: 1px solid var(--border);
+}
+.lane-pt {
+  pointer-events: none;
+}
+.lane-value {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  font-size: 0.8em;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  pointer-events: none;
+  z-index: 2;
+}
+.lane-names {
+  display: flex;
+}
+.lane-names button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 0;
+  border: 0;
+  border-left: 3px solid var(--loop);
+  background: color-mix(in srgb, var(--loop) 16%, transparent);
+  padding: 3px 6px;
+  font-size: 0.85em;
+}
+.lane-names button.sel {
+  background: color-mix(in srgb, var(--loop) 40%, transparent);
+}
+.arr-main,
+.arr-sections,
+.auto-rack {
+  padding: 14px 16px;
+}
+.arr-strip {
+  align-items: center;
+}

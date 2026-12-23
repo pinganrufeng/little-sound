@@ -8,6 +8,63 @@ Newest first.
 
 ---
 
+## 1.7.0 · 2026-12-23: arrangements you can trust on a stage
+
+**Why:** the Sinomart event was cancelled, so there was time to improve instead of
+rush. 顾平安 asked for ideas for the arrangement and automation racks, then: "list
+everything we are about to do and start." Also: "for the further splitting you should
+actually be able to cancel it before it completes."
+
+**What we found: two bugs in 1.6.0** (its entry below says these worked; they did not)
+- **Pausing an arrangement lost your place.** The player plans the next block as soon
+  as one starts, and pausing remembered the *planned* block. Pause in block 1, press
+  Play, and block 2 started, in Design and in Live. The 1.6.0 checks played
+  arrangements through but never paused one.
+- **Double-clicking an automation point did not remove it.** The lane had captured the
+  mouse, so the point never got the double-click. The 1.6.0 test printed the same
+  number of points before and after, and that was missed.
+- Also: with the racks open, switching to Live hid the strip of blocks; and changing
+  loops or automation during a count-in could start the music early.
+
+**What changed (Project mode, Sections)**
+- All of the above fixed. What follows a block is now decided just before it ends.
+- **Hold (∞)**: the block repeats until you press Enter (or Next), then goes on at the
+  next bar line. On the last block, Enter lets the pass finish and the song ends.
+- **Repeats (×N)** on a block. The status shows "pass 2 of 3"; Enter leaves early.
+  Enter does nothing on a block that plays once, so an extra press does no harm.
+- **Several arrangements per song**: Copy, New, rename, delete (asks first). Pick one
+  in the rack or on stage. A copy is independent. Switched while playing, the music
+  carries on in the same section (1st chorus → 1st chorus). 1.6.0 arrangements open
+  as "Full". (1.6.0 itself cannot see arrangements edited in 1.7.0.)
+- **Linked automation**: "Link with…" makes blocks share their lines; change one and
+  all change. "Make unique" separates one again. "Copy automation from…" still copies once.
+- **Shapes** (◢ on each stem): fade in, fade out, silent for the first or last bar, duck.
+- **Whole song**: every block side by side. **Shift+drag** draws a straight line,
+  across blocks too.
+- **Filter** (low-pass, 120 Hz to open, even steps per octave) and **Pan** lines next
+  to Volume. A stem without such a line has no filter or panner in its path.
+- Points: double- or right-click removes; the value shows while you drag. A vertical
+  step is spread over 5 ms so it does not click.
+- **Stop splitting**: the instrumental split can be stopped from Project mode and from
+  the song page (asks first). The song and its stems stay as they were.
+
+**How it was checked** (in the browser, against the dev engine)
+- Blocks 1 · 2 ×2 · 3 ∞ · 4: heard in exactly that order; Enter pressed twice left the
+  hold for block 4 only; after the last block it was ready at block 1.
+- Pause: Design replays the same block. Live paused on the bar line that ended block 1
+  and resumed with block 2; paused after repeat 1 of 2, it resumed with repeat 2.
+- Halfway through a fade the volume read 0.468 (expected 0.468) and the filter
+  1820 Hz (expected 1820); pan full right read 1.0.
+- A fade over two blocks met at the join (0.505 on both sides); one Ctrl+Z removed it
+  (checked without React's development double-run, as in the installed app).
+- Editing during a count-in left the start time unchanged.
+- A real instrumental split stopped in 0.9 s; the checksum of the stems and song files
+  was the same before and after.
+- Re-run: song queue, Design/Live pause, bar-line pause, zoom, grid lines, loops Off.
+- Not measured: how smooth many filter lines at once are on the E7440.
+
+---
+
 ## 1.6.0 · 2026-12-22: sections, arrangement and volume automation; tap tempo that carries on
 
 **Why:** 顾平安, two days before the gig: "It's needed." The idea, in their words:

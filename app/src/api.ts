@@ -170,7 +170,37 @@ export interface LoopDef {
 export interface ArrItem {
   id: string;
   section: string; // a section's id
+  /** drawn lines, keyed by stem (volume, 0…1.5) or "stem:filter" (0 closed…1 open) or "stem:pan" (0 left, 0.5 centre, 1 right) */
   auto: Record<string, { u: number; v: number }[]>;
+  /** plays this many times (default 1); 0 = hold: repeats until you press Enter */
+  repeats?: number;
+  /** blocks with the same link share one automation: change one, all follow */
+  link?: string;
+}
+
+export interface Arrangement {
+  id: string;
+  name: string; // "Full", "Short"…
+  items: ArrItem[];
+}
+
+/** the arrangement in use (older sets kept a single list in `arrangement`) */
+export function arrOf(s: LiveSong): ArrItem[] {
+  if (s.arrangements?.length) return (s.arrangements.find((a) => a.id === s.arrSel) ?? s.arrangements[0]).items;
+  return s.arrangement ?? [];
+}
+/** the song with the arrangement in use replaced */
+export function withArr(s: LiveSong, items: ArrItem[], firstName = "Full"): LiveSong {
+  const list = s.arrangements?.length ? s.arrangements : [{ id: "a1", name: firstName, items: s.arrangement ?? [] }];
+  const sel = list.find((a) => a.id === s.arrSel) ?? list[0];
+  const { arrangement: _old, ...rest } = s;
+  void _old;
+  return { ...rest, arrangements: list.map((a) => (a.id === sel.id ? { ...a, items } : a)), arrSel: sel.id };
+}
+/** every arrangement's list changed the same way (e.g. a section deleted) */
+export function mapArrs(s: LiveSong, f: (items: ArrItem[]) => ArrItem[]): LiveSong {
+  if (s.arrangements?.length) return { ...s, arrangements: s.arrangements.map((a) => ({ ...a, items: f(a.items) })) };
+  return s.arrangement ? { ...s, arrangement: f(s.arrangement) } : s;
 }
 
 export interface LiveSong {
@@ -189,6 +219,9 @@ export interface LiveSong {
   /** advanced mode: the order the sections play in; a section can be used many times,
    *  each use with its own volume automation per stem (u = 0…1 across it, v = 0…1.5) */
   arrangement?: ArrItem[];
+  /** several arrangements of the same song (Full, Short…); the one in use is arrSel */
+  arrangements?: Arrangement[];
+  arrSel?: string;
   countIn: number | boolean; // beats: 0, 4 or 8 (true = 4, from 1.3)
   start?: number | null; // where the song starts (song seconds); null = found automatically
   end?: number | null; // where it stops; null = after the last sound

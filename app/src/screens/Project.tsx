@@ -9,6 +9,7 @@ import { DownloadAllDialog, DownloadDialog } from "../components/ExportDialogs";
 import { formatTime } from "../i18n";
 import TempoBox from "../components/TempoBox";
 import ShiftPanel from "../components/ShiftPanel";
+import Confirm from "../components/Confirm";
 
 const METRO_KEY = "littlesound.metronome";
 
@@ -18,6 +19,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   const [peaks, setPeaks] = useState<Record<string, number[]>>({});
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [cancelAsk, setCancelAsk] = useState<string | null>(null); // job id of a split to stop
   const [states, setStates] = useState<Record<string, StemState>>({});
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -242,6 +244,18 @@ export default function ProjectView({ id, active = true }: { id: string; active?
 
   return (
     <div className="page">
+      {cancelAsk && (
+        <Confirm
+          message={t.confirmCancelSplit}
+          action={t.cancelSplit}
+          onNo={() => setCancelAsk(null)}
+          onYes={() => {
+            const j = cancelAsk;
+            setCancelAsk(null);
+            api.cancelJob(j).then(refreshJobs);
+          }}
+        />
+      )}
       <div className="row">
         <button className="ghost" onClick={() => go({ name: "home" })}>
           ← {t.back}
@@ -372,6 +386,11 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                           onClick={() => api.splitInstrumental(id).then(refreshJobs).catch((e) => setErr((e as Error).message))}
                         >
                           {instBusy ? `${Math.round((instJob?.progress ?? 0) * 100)}%` : "⑂"}
+                        </button>
+                      )}
+                      {stem === "instrumental" && !live && instBusy && instJob && (
+                        <button className="icon ghost" title={t.cancelSplitHelp} aria-label={t.cancelSplit} onClick={() => setCancelAsk(instJob.id)}>
+                          ✕
                         </button>
                       )}
                       {project.kind === "own" && !live && (

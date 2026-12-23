@@ -99,7 +99,7 @@ export function FormatPicker({ value, onChange, t, compact }: { value: ExportFor
   );
 }
 
-function Saved({ result, t }: { result: { paths: string[]; folder: string }; t: Strings }) {
+export function Saved({ result, t }: { result: { paths: string[]; folder: string }; t: Strings }) {
   return (
     <div className="card" style={{ padding: 12, marginTop: 14 }}>
       <div className="muted" style={{ marginBottom: 6 }}>

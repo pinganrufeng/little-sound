@@ -303,6 +303,13 @@ export const api = {
   deleteProject: (id: string) => req<{ ok: boolean }>("DELETE", `/api/projects/${id}`),
   export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string, bpm?: number, semitones = 0) =>
     req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang, bpm: bpm ?? null, semitones }),
+  /** a rendered arrangement (float WAV) saved in the chosen format, turned down by `gain` */
+  exportArrangement: (id: string, wav: Blob, name: string, format: ExportFormat, gain: number, bpm: number | null, semitones: number) => {
+    const fd = new FormData();
+    fd.append("file", wav, "arrangement.wav");
+    fd.append("options", JSON.stringify({ name, format, gain, bpm, semitones }));
+    return req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export-arrangement`, fd);
+  },
   grid: (id: string) => req<{ bpm: number | null; offset: number }>("GET", `/api/projects/${id}/grid`),
   /** correct the detected tempo (½×, 2×, tapped) without changing the music */
   fixGrid: (id: string, bpm: number, offset?: number) => req<{ bpm: number; offset: number }>("PUT", `/api/projects/${id}/grid`, { bpm, offset: offset ?? null }),

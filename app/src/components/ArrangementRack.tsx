@@ -61,6 +61,7 @@ export default function ArrangementRack({
   onSections,
   onBlockOnly,
   onAsk,
+  onExport,
   newItem,
 }: {
   t: Strings;
@@ -87,6 +88,7 @@ export default function ArrangementRack({
   onSections: (s: LoopDef[], live?: boolean) => void;
   onBlockOnly: (on: boolean) => void;
   onAsk: (message: string, action: string, run: () => void) => void;
+  onExport: (() => void) | null; // null: the song is still loading
   newItem: (section: string) => ArrItem;
 }) {
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -171,6 +173,11 @@ export default function ArrangementRack({
             <button className="ghost small" onClick={() => (onArrange({ add: true }), setRenaming(true))} title={t.arrNewHelp}>
               + {t.arrNew}
             </button>
+            {arrangement.length > 0 && (
+              <button className="ghost small" disabled={!onExport} onClick={() => onExport?.()} title={t.arrExportHelp}>
+                ⬇ {t.arrExport}
+              </button>
+            )}
             {arrCount > 1 && (
               <button className="ghost small" onClick={() => onAsk(t.confirmDeleteArr.replace("{name}", arrName), t.delete, () => onArrange({ remove: true }))} title={t.arrDelete} aria-label={t.arrDelete}>
                 ✕

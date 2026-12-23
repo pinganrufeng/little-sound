@@ -817,6 +817,92 @@ export class LivePlayer {
     this.fadeStop = at + seconds;
   }
 
+  /** short fades at both edges: a jump never clicks */
+  private edges(p: AudioParam, at: number, len: number) {
+    p.setValueAtTime(0, at);
+    p.linearRampToValueAtTime(1, at + EDGE);
+    p.setValueAtTime(1, Math.max(at + EDGE, at + len - EDGE));
+    p.linearRampToValueAtTime(0, at + len);
+  }
+
+  /** The drawn lines of one stem in one block as audio nodes: volume, then filter and
+   *  pan if they are drawn. Used by playback and by the export, so both sound the same. */
+  private blockChain(ctx: BaseAudioContext, id: string, block: ArrBlock, from: number, blockAt: number, until: number) {
+    const line = (p: AudioParam, param: AutoParam) => this.drawLine(p, param, block, block.auto[autoKey(id, param)], from, blockAt, until);
+    const volume = ctx.createGain();
+    line(volume.gain, "volume");
+    let out: AudioNode = volume;
+    let filter: BiquadFilterNode | undefined;
+    let pan: StereoPannerNode | undefined;
+    if (block.auto[`${id}:filter`]?.length) {
+      filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.Q.value = 0.7;
+      line(filter.frequency, "filter");
+      out = out.connect(filter);
+    }
+    if (block.auto[`${id}:pan`]?.length) {
+      pan = ctx.createStereoPanner();
+      line(pan.pan, "pan");
+      out = out.connect(pan);
+    }
+    return { volume, filter, pan, out };
+  }
+
+  // ---- export -----------------------------------------------------------------
+
+  /** The arrangement as one 32-bit float WAV, as it plays: order, repeats, levels, mutes
+   *  and drawn lines (no clicks). A block on hold plays `holds` times. Rendered block by
+   *  block, so a long song needs little memory, and playback is left alone.
+   *  Null if `cancelled` says so. `peak` can be over 1: the caller turns it down. */
+  async renderArrangement(holds: number, onProgress: (done: number) => void, cancelled: () => boolean): Promise<{ wav: Blob; peak: number; seconds: number } | null> {
+    const rate = this.ctx.sampleRate;
+    const blocks = (this.arrangement ?? []).map((b) => ({ ...b, times: (b.repeats ?? 1) > 0 ? (b.repeats ?? 1) : Math.max(1, holds) }));
+    // levels as they are now, so a fader moved during the export doesn't change half of it
+    const stems = [...this.channels].filter(([id]) => this.audible(id)).map(([id, ch]) => ({ id, buffer: ch.buffer, gain: ch.level.volume * ch.base }));
+    const parts: BlobPart[] = [];
+    let frames = 0;
+    let time = 0; // exact end of what is written: rounding never adds up
+    let peak = 0;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      const len = b.end - b.start;
+      const off = new OfflineAudioContext(2, Math.ceil(len * rate) + 1, rate);
+      for (const s of stems) {
+        const part = Math.min(b.end, s.buffer.duration) - b.start;
+        if (part <= 0) continue;
+        const src = off.createBufferSource();
+        src.buffer = s.buffer;
+        const edge = off.createGain();
+        const level = off.createGain();
+        level.gain.value = s.gain;
+        const c = this.blockChain(off, s.id, b, 0, 0, part);
+        src.connect(edge).connect(c.volume);
+        c.out.connect(level).connect(off.destination);
+        this.edges(edge.gain, 0, part);
+        src.start(0, b.start, part);
+      }
+      const out = await off.startRendering();
+      if (cancelled()) return null;
+      const l = out.getChannelData(0);
+      const r = out.getChannelData(1);
+      const both = new Float32Array(l.length * 2);
+      for (let k = 0; k < l.length; k++) {
+        both[2 * k] = l[k];
+        both[2 * k + 1] = r[k];
+        peak = Math.max(peak, Math.abs(l[k]), Math.abs(r[k]));
+      }
+      for (let n = 0; n < b.times; n++) {
+        time += len;
+        const count = Math.min(Math.round(time * rate) - frames, l.length);
+        parts.push(new Blob([both.subarray(0, count * 2)]));
+        frames += count;
+      }
+      onProgress((i + 1) / blocks.length);
+    }
+    return { wav: new Blob([floatWavHeader(frames, rate), ...parts], { type: "audio/wav" }), peak, seconds: frames / rate };
+  }
+
   private addSpan(from: number, to: number, at: number, blockIdx = -1, block?: ArrBlock) {
     if (!block) to = Math.min(to, this.stopAt);
     if (to - from <= 0.0005) return;
@@ -832,33 +918,14 @@ export class LivePlayer {
       if (len <= 0) continue;
       if (block) {
         // this block's lines for the stem, on the audio clock
-        const a = this.ctx.createGain();
-        const blockAt = startAt - (into - block.start);
-        const line = (p: AudioParam, param: AutoParam) => this.drawLine(p, param, block, block.auto[autoKey(id, param)], startAt, blockAt, startAt + len);
-        line(a.gain, "volume");
-        (span.autos ??= {})[id] = a;
-        let out: AudioNode = src.connect(g).connect(a);
-        if (block.auto[`${id}:filter`]?.length) {
-          const f = this.ctx.createBiquadFilter();
-          f.type = "lowpass";
-          f.Q.value = 0.7;
-          line(f.frequency, "filter");
-          (span.filters ??= {})[id] = f;
-          out = out.connect(f);
-        }
-        if (block.auto[`${id}:pan`]?.length) {
-          const q = this.ctx.createStereoPanner();
-          line(q.pan, "pan");
-          (span.pans ??= {})[id] = q;
-          out = out.connect(q);
-        }
-        out.connect(ch.gain);
+        const c = this.blockChain(this.ctx, id, block, startAt, startAt - (into - block.start), startAt + len);
+        (span.autos ??= {})[id] = c.volume;
+        if (c.filter) (span.filters ??= {})[id] = c.filter;
+        if (c.pan) (span.pans ??= {})[id] = c.pan;
+        src.connect(g).connect(c.volume);
+        c.out.connect(ch.gain);
       } else src.connect(g).connect(ch.gain);
-      // short fades at both edges: a jump never clicks
-      g.gain.setValueAtTime(0, startAt);
-      g.gain.linearRampToValueAtTime(1, startAt + EDGE);
-      g.gain.setValueAtTime(1, Math.max(startAt + EDGE, startAt + len - EDGE));
-      g.gain.linearRampToValueAtTime(0, startAt + len);
+      this.edges(g.gain, startAt, len);
       src.start(startAt, into, len);
       span.sources.push(src);
       span.gains.push(g);
@@ -983,3 +1050,22 @@ export class LivePlayer {
 }
 
 export type ClickSound = "click" | "hihat" | "snare" | "sticks";
+
+/** header of a stereo 32-bit float WAV */
+function floatWavHeader(frames: number, rate: number): ArrayBuffer {
+  const h = new DataView(new ArrayBuffer(44));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => h.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  h.setUint32(4, 36 + frames * 8, true);
+  text(8, "WAVEfmt ");
+  h.setUint32(16, 16, true);
+  h.setUint16(20, 3, true); // float
+  h.setUint16(22, 2, true);
+  h.setUint32(24, rate, true);
+  h.setUint32(28, rate * 8, true);
+  h.setUint16(32, 8, true);
+  h.setUint16(34, 32, true);
+  text(36, "data");
+  h.setUint32(40, frames * 8, true);
+  return h.buffer;
+}

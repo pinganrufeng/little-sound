@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../App";
 import { api, arrOf, audioUrl, mapArrs, playStems, stemColor, stemLabel, withArr, type ArrItem, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
 import { LivePlayer, type ArrBlock, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
+import ArrangementExport from "../components/ArrangementExport";
 import ArrangementRack from "../components/ArrangementRack";
 import Confirm from "../components/Confirm";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
@@ -143,6 +144,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   const [adding, setAdding] = useState(false);
   const [stage, setStage] = useState(false);
   const [ask, setAsk] = useState<{ message: string; action: string; run: () => void; undoable?: boolean } | null>(null);
+  const [exporting, setExporting] = useState(false); // the arrangement export dialog
   const [, setTick] = useState(0);
   const [loading, setLoading] = useState<string | null>(null); // what we're waiting for
   const [grids, setGrids] = useState<Record<string, Grid | null>>({});
@@ -615,7 +617,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable) return;
-      if (adding || ask) return;
+      if (adding || ask || exporting) return;
       const pl = player.current;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) return e.preventDefault(), doUndo();
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) return e.preventDefault(), doRedo();
@@ -1091,6 +1093,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                     setTick((x) => x + 1);
                   }}
                   onAsk={(message, action, run) => setAsk({ message, action, undoable: true, run })}
+                  onExport={loading || pendingKey ? null : () => setExporting(true)}
                   newItem={newItem}
                 />
               )}
@@ -1582,6 +1585,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
           }}
         />
       )}
+      {exporting && pl && song && proj && <ArrangementExport player={pl} song={song} project={proj} name={arrName} onClose={() => setExporting(false)} />}
       {ask && (
         <Confirm message={ask.message} action={ask.action} undoable={ask.undoable} onNo={() => setAsk(null)} onYes={() => (setAsk(null), ask.run())} />
       )}

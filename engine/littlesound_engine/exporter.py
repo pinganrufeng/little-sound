@@ -38,6 +38,24 @@ def _song_folder_name(project: dict, bpm=None, key=None) -> str:
     return " – ".join(parts)
 
 
+def save_arrangement(lib: Library, project_id: str, wav: str, name: str, fmt: ExportFormat, gain: float = 1.0,
+                     bpm: float | None = None, semitones: float = 0.0) -> dict:
+    """Save an arrangement the app rendered (`wav`, already at its tempo and key) as one file
+    in the output folder. Never writes over an earlier one."""
+    project = lib.get(project_id)
+    dest_root = lib.settings()["output_dir"]
+    os.makedirs(dest_root, exist_ok=True)
+    fname = naming.stem_filename(project["name"], name, bpm or project.get("bpm"), transpose_key(project.get("key"), semitones), fmt.ext, label=name)
+    dest = os.path.join(dest_root, naming.unique(lambda n: os.path.exists(os.path.join(dest_root, n)), fname))
+    try:
+        audio_io.export(wav, dest, fmt, gain=min(1.0, max(0.0, gain)))
+    except Exception:
+        if os.path.exists(dest):
+            os.remove(dest)  # half-written
+        raise
+    return {"paths": [dest], "folder": dest_root}
+
+
 def export(lib: Library, project_id: str, items: list[dict], mode: str, lang: str, dest_root: str | None = None,
            on_progress=lambda done, total: None, bpm: float | None = None, semitones: float = 0.0) -> dict:
     """items: [{stem, format, bit_depth, bitrate, sample_rate}]; mode: folder | zip.

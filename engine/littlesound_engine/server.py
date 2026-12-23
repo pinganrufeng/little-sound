@@ -11,7 +11,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -369,6 +369,19 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         if body.mode not in ("folder", "zip"):
             raise ValueError("mode must be folder or zip")
         return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm, semitones=body.semitones)
+
+    @app.post("/api/projects/{pid}/export-arrangement", dependencies=[api])
+    def export_arrangement(pid: str, file: UploadFile = File(...), options: str = Form("{}")):
+        o = json.loads(options)
+        fmt = audio_io.ExportFormat.from_dict(o.get("format") or {})
+        tmp = os.path.join(lib.incoming_dir, uuid.uuid4().hex[:8] + "_arrangement.wav")
+        try:
+            with open(tmp, "wb") as out:
+                shutil.copyfileobj(file.file, out, 1024 * 1024)
+            return exporter.save_arrangement(lib, pid, tmp, str(o.get("name") or "Arrangement"), fmt, float(o.get("gain") or 1), o.get("bpm"), float(o.get("semitones") or 0))
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     # ---- your own stems ---------------------------------------------------
     def _stem_file(path: str, original_name: str, temp: bool) -> dict:

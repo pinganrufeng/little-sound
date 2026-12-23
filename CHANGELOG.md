@@ -8,6 +8,41 @@ Newest first.
 
 ---
 
+## 1.8.0 · 2026-12-23: your arrangement as one file
+
+**Why:** an arrangement only existed inside the app. 顾平安 asked to save it as one WAV,
+with the drawn automation in it, for singers to practise with or to play anywhere.
+
+**What we found:** rendering it a second time in the engine would have meant copying the
+volume, filter and pan rules, and the two could drift apart. Playback already builds
+every block from the same few audio nodes, so the export uses those same nodes.
+
+**What changed**
+- **⬇ Export** in the Arrangement rack: one file with the blocks in order, repeats, stem
+  levels, mutes, solo, and volume, filter and pan lines, at the song's current tempo and
+  key. Count-in and metronome are left out.
+- Blocks on hold (∞) have no length of their own, so the dialog asks how many times they
+  play (×1, ×2, ×4, ×8).
+- WAV, AIFF, FLAC, MP3, AAC or OGG, starting from your default format. The dialog shows
+  the length and which stems are muted.
+- If the mix would go over the maximum and distort, the whole file is turned down, and
+  the app says by how much.
+- It never writes over an earlier export, it can be cancelled, and music keeps playing.
+- Rendered block by block, so memory stays low; a repeated block is rendered once.
+
+**How it was checked**
+- A test arrangement (fade, ×2 with a pan sweep and a ducked bass, a hold, a filter) was
+  compared with the same thing calculated separately from the stems: the difference is
+  -92 dB in every block without a filter, the noise floor of the 16-bit stems.
+- The filtered block kept 2 % of its high-frequency energy. Its exact shape was not
+  compared; it is the same node as in playback.
+- At 120 BPM instead of 102 the file is 24.0 s, as calculated (28.235 s before).
+- A 20-minute arrangement came out at exactly 1200 s. Cancelling gives no file.
+- The 1.7.0 playback tests were run again: all passed, except the known undo check that
+  only fails in the development build. Not measured on the E7440.
+
+---
+
 ## 1.7.0 · 2026-12-23: arrangements you can trust on a stage
 
 **Why:** the Sinomart event was cancelled, so there was time to improve instead of

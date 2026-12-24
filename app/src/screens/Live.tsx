@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { useApp } from "../App";
 import { api, arrOf, audioUrl, mapArrs, playStems, stemColor, stemLabel, withArr, type ArrItem, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
 import { LivePlayer, type ArrBlock, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
+import { autoBounds } from "../audio/bounds";
 import ArrangementExport from "../components/ArrangementExport";
 import ArrangementRack from "../components/ArrangementRack";
 import { moveChord, usesFlats } from "../audio/names";
@@ -19,38 +20,12 @@ import { formatTime, type Strings } from "../i18n";
 const LOOP_COLORS = ["#ff6fb5", "#ffb84d", "#4dd4ff", "#8cf26a", "#c77dff", "#ff7a59", "#5ef0c8", "#ffe156", "#7d9cff", "#ff9ee0"];
 const BUSY = ["queued", "decoding", "separating", "saving"];
 
-function transposeKey(key: string | null, st: number): string | null {
+export function transposeKey(key: string | null, st: number): string | null {
   return key && st ? moveChord(key, st, usesFlats(key, st)) : key; // spelled like the chords
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const countBeats = (c: number | boolean | undefined) => (c === true ? 4 : typeof c === "number" ? c : 0);
-
-/** Where the music really starts (snapped back to its beat) and stops, from the stem peaks. */
-function autoBounds(pk: Record<string, number[]> | undefined, stems: string[], duration: number, grid: Grid | null) {
-  const ids = stems.filter((s) => pk?.[s]?.length);
-  if (!pk || !ids.length || !duration) return { start: 0, end: duration };
-  const n = pk[ids[0]].length;
-  const mix = new Array(n).fill(0);
-  for (const s of ids) for (let i = 0; i < n; i++) mix[i] = Math.max(mix[i], pk[s][i] || 0);
-  const top = Math.max(...mix);
-  if (top <= 0) return { start: 0, end: duration };
-  const thr = Math.max(0.004, top * 0.04);
-  let i0 = mix.findIndex((v) => v > thr);
-  let i1 = n - 1;
-  while (i1 > 0 && mix[i1] <= thr) i1--;
-  if (i0 < 0) i0 = 0;
-  const t0 = (i0 / n) * duration;
-  const t1 = Math.min(duration, ((i1 + 1) / n) * duration + 0.4);
-  let start = Math.max(0, t0 - 0.02);
-  if (grid) {
-    // the beat at (or just before) the first sound: a pickup note is kept, silence is not
-    const period = 60 / grid.bpm;
-    const b = grid.offset + Math.floor((t0 + 0.06 - grid.offset) / period) * period;
-    start = Math.max(0, b);
-  }
-  return { start: start < 0.15 ? 0 : start, end: t1 > duration - 0.3 ? duration : t1 };
-}
 
 /** The player that just started: every other one stops (one thing plays at a time). */
 export const PLAY_STARTED = "play-started";

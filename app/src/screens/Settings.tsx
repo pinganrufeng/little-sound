@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useApp } from "../App";
-import { api, isTauri, pickFolder, pickModel, type Settings } from "../api";
+import { api, isTauri, pickFolder, pickModel, THEMES, type Settings } from "../api";
 import Confirm from "../components/Confirm";
 import { formatBytes } from "../i18n";
 import { FormatPicker } from "../components/ExportDialogs";
@@ -30,12 +30,12 @@ export default function SettingsView() {
           <div className="field">
             <span className="muted">{t.theme}</span>
             <div className="chips">
-              <button className={s.theme === "dark" ? "on" : ""} onClick={() => save({ theme: "dark" })}>
-                {t.themeDark}
-              </button>
-              <button className={s.theme === "light" ? "on" : ""} onClick={() => save({ theme: "light" })}>
-                {t.themeLight}
-              </button>
+              {THEMES.map((x) => (
+                <button key={x} className={`theme-pick ${s.theme === x ? "on" : ""}`} aria-pressed={s.theme === x} onClick={() => save({ theme: x })}>
+                  <span className="swatch" data-theme={x} />
+                  {t.themes[x]}
+                </button>
+              ))}
             </div>
           </div>
         </section>

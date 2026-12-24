@@ -58,11 +58,13 @@ def save_arrangement(lib: Library, project_id: str, wav: str, name: str, fmt: Ex
 
 
 def export(lib: Library, project_id: str, items: list[dict], mode: str, lang: str, dest_root: str | None = None,
-           on_progress=lambda done, total: None, bpm: float | None = None, semitones: float = 0.0) -> dict:
+           on_progress=lambda done, total: None, bpm: float | None = None, semitones: float = 0.0,
+           part: tuple[float, float] | None = None, part_name: str = "") -> dict:
     """items: [{stem, format, bit_depth, bitrate, sample_rate}]; mode: folder | zip.
 
     bpm: export at this tempo instead of the song's own (pitch stays the same).
     semitones: export in another key (tempo stays the same).
+    part: only from … to … (seconds at the song's own tempo), named `part_name` ("Bars 5-12").
 
     Returns {"paths": [...], "folder": str}.
     """
@@ -79,6 +81,10 @@ def export(lib: Library, project_id: str, items: list[dict], mode: str, lang: st
     if abs(semitones) > 12:
         raise ValueError("Key change must be within 12 semitones.")
     out_key = transpose_key(project.get("key"), semitones)
+    if part:
+        part = (float(part[0]), float(part[1]))
+        if not 0 <= part[0] < part[1] or part[0] >= float(project["info"]["duration"]):
+            raise ValueError("Those bars are outside the song.")
     gains = project.get("stem_gain", {})
     known = {s["id"] for s in project.get("stems", [])}
     dest_root = dest_root or lib.settings()["output_dir"]
@@ -97,10 +103,10 @@ def export(lib: Library, project_id: str, items: list[dict], mode: str, lang: st
             raise ValueError(f"Unknown stem {stem}")
         fmt = ExportFormat.from_dict(item)
         label = next((x.get("label") for x in project.get("stems", []) if x["id"] == stem), None)  # your own stems
-        name = naming.stem_filename(project["name"], stem, out_bpm, out_key, fmt.ext, lang, label)
+        name = naming.stem_filename(project["name"], stem, out_bpm, out_key, fmt.ext, lang, label, part_name if part else "")
         name = naming.unique(lambda n: os.path.exists(os.path.join(work, n)), name)
         dest = os.path.join(work, name)
-        audio_io.export(lib.stem_path(project_id, stem), dest, fmt, ratio, semitones, float(gains.get(stem, 1.0)))
+        audio_io.export(lib.stem_path(project_id, stem), dest, fmt, ratio, semitones, float(gains.get(stem, 1.0)), part)
         written.append(dest)
         on_progress(i + 1, len(items))
 

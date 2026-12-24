@@ -215,13 +215,19 @@ def stretch(src: str, dest: str, ratio: float, pcm16: bool = True, semitones: fl
         raise RuntimeError("Tempo change failed: " + r.stderr.decode(errors="ignore")[-300:])
 
 
-def export(src_float_wav: str, dest: str, fmt: ExportFormat, tempo_ratio: float = 1.0, semitones: float = 0.0, gain: float = 1.0) -> None:
+def export(src_float_wav: str, dest: str, fmt: ExportFormat, tempo_ratio: float = 1.0, semitones: float = 0.0, gain: float = 1.0,
+           part: tuple[float, float] | None = None) -> None:
     """Convert a stored stem (32-bit float WAV or FLAC) to the chosen format, at a
     new tempo and key if asked.
 
-    Same start as the source; the length changes with the tempo.
+    Same start as the source; the length changes with the tempo. `part`: only these seconds
+    of the song (at its own tempo), cut to the sample so a loop of whole bars stays in time.
     """
     filters = ([f"volume={gain:.6f}"] if abs(gain - 1) > 1e-6 else []) + speed_filters(tempo_ratio, semitones)
+    if part:
+        a, b = (round(x / tempo_ratio * SR) for x in part)
+        # apad: the last bar keeps its full length when the song ends inside it
+        filters += ["apad", f"atrim=start_sample={a}:end_sample={b}", "asetpts=PTS-STARTPTS"]
     if fmt.sample_rate != SR:
         filters.append(f"aresample={fmt.sample_rate}:resampler=soxr:precision=28")
     if fmt.format in ("wav", "aiff", "flac") and fmt.bit_depth == 16:

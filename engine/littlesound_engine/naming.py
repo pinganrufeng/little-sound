@@ -24,8 +24,10 @@ def stem_label(stem: str, lang: str = "en") -> str:
     return STEM_LABELS.get(lang, STEM_LABELS["en"]).get(stem, stem.title())
 
 
-def stem_filename(song: str, stem: str, bpm, key, ext: str, lang: str = "en", label: str | None = None) -> str:
+def stem_filename(song: str, stem: str, bpm, key, ext: str, lang: str = "en", label: str | None = None, part: str = "") -> str:
     parts = [clean(song), clean(label or stem_label(stem, lang))]
+    if part:
+        parts.append(clean(part))
     if bpm:
         parts.append(f"{round(float(bpm))}BPM")
     if key:

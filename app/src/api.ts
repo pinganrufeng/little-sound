@@ -261,9 +261,12 @@ export interface ExportFormat {
   sample_rate: 44100 | 48000 | 96000;
 }
 
+export const THEMES = ["dark", "dusk", "ocean", "forest", "ember", "light"] as const;
+export type Theme = (typeof THEMES)[number];
+
 export interface Settings {
   language: "en" | "zh" | null;
-  theme: "dark" | "light";
+  theme: Theme;
   export: ExportFormat;
   output_dir: string;
   device: "auto" | "gpu" | "cpu";
@@ -311,6 +314,13 @@ export interface Heard {
 }
 const hearPath = (id: string, what: string) => `/api/projects/${id}/hear/${encodeURIComponent(what)}`;
 
+/** some bars of a song, in seconds at its own tempo */
+export interface SongPart {
+  start: number;
+  end: number;
+  name: string; // goes into the file name
+}
+
 // ---------- calls ----------
 export const api = {
   health: () => req<Health>("GET", "/api/health"),
@@ -331,8 +341,8 @@ export const api = {
   peaks: (id: string) => req<Record<string, number[]>>("GET", `/api/projects/${id}/peaks`),
   rename: (id: string, name: string) => req<Project>("PATCH", `/api/projects/${id}`, { name }),
   deleteProject: (id: string) => req<{ ok: boolean }>("DELETE", `/api/projects/${id}`),
-  export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string, bpm?: number, semitones = 0) =>
-    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang, bpm: bpm ?? null, semitones }),
+  export: (id: string, items: (ExportFormat & { stem: string })[], mode: "folder" | "zip", lang: string, bpm?: number, semitones = 0, part?: SongPart | null) =>
+    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/export`, { items, mode, lang, bpm: bpm ?? null, semitones, part: part ? [part.start, part.end] : null, part_name: part?.name ?? "" }),
   /** a rendered arrangement (float WAV) saved in the chosen format, turned down by `gain` */
   exportArrangement: (id: string, wav: Blob, name: string, format: ExportFormat, gain: number, bpm: number | null, semitones: number) => {
     const fd = new FormData();

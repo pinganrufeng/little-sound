@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../App";
-import { api, fileUrl, isTauri, stemColor, stemLabel, type ExportFormat, type Project } from "../api";
+import { api, fileUrl, isTauri, stemColor, stemLabel, type ExportFormat, type Project, type SongPart } from "../api";
+import { sharpKey } from "../audio/names";
+import BarPicker from "./BarPicker";
 import type { Strings } from "../i18n";
 
 const FORMATS: ExportFormat["format"][] = ["wav", "aiff", "flac", "mp3", "aac", "ogg"];
@@ -9,9 +11,10 @@ const EXT: Record<string, string> = { wav: "wav", aiff: "aiff", flac: "flac", mp
 const ZH_STEMS: Record<string, string> = { vocals: "人声", drums: "鼓", bass: "贝斯", instrumental: "伴奏", "instrumental-guitar": "吉他", "instrumental-piano": "钢琴", "instrumental-other": "其他乐器" };
 const EN_STEMS: Record<string, string> = { vocals: "Vocals", drums: "Drums", bass: "Bass", instrumental: "Instrumental", "instrumental-guitar": "Guitar", "instrumental-piano": "Piano", "instrumental-other": "Keys & Other" };
 
-export function fileName(p: Project, stem: string, fmt: ExportFormat, lang: string) {
+export function fileName(p: Project, stem: string, fmt: ExportFormat, lang: string, part?: SongPart | null) {
   const own = p.stems.find((s) => s.id === stem)?.label;
   const parts = [p.name, own ?? (lang === "zh" ? ZH_STEMS : EN_STEMS)[stem] ?? stem];
+  if (part) parts.push(part.name);
   if (p.bpm) parts.push(`${Math.round(p.bpm)}BPM`);
   if (p.key) parts.push(p.key);
   return parts.join(" – ") + "." + EXT[fmt.format];
@@ -121,20 +124,24 @@ export function Saved({ result, t }: { result: { paths: string[]; folder: string
   );
 }
 
-/** `bpm` is set when the user changed the tempo: the export is stretched to it (pitch kept). */
-function TempoNote({ project, bpm, t }: { project: Project; bpm?: number; t: Strings }) {
-  if (!bpm) return null;
+/** `bpm` / `semitones` are set when the user changed them: the export is made that way too. */
+function ChangeNote({ project, bpm, semitones, t }: { project: Project; bpm?: number; semitones: number; t: Strings }) {
+  if (!bpm && !semitones) return null;
+  const st = `${semitones > 0 ? "+" : ""}${semitones}`;
   return (
     <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
-      ♩ {t.exportTempo.replace("{new}", fmtBpm(bpm)).replace("{old}", fmtBpm(project.bpm ?? 0))}
+      {bpm && <div>♩ {t.exportTempo.replace("{new}", fmtBpm(bpm)).replace("{old}", fmtBpm(project.bpm ?? 0))}</div>}
+      {!!semitones && <div>♯ {project.key ? t.exportKey.replace("{new}", sharpKey(project.key, semitones)).replace("{old}", project.key).replace("{st}", st) : t.exportShift.replace("{st}", st)}</div>}
     </div>
   );
 }
+const asExported = (p: Project, bpm?: number, st = 0): Project => ({ ...p, bpm: bpm ?? p.bpm, key: p.key && st ? sharpKey(p.key, st) : p.key });
 const fmtBpm = (b: number) => (Number.isInteger(b) ? String(b) : b.toFixed(1));
 
-export function DownloadDialog({ project, stem, onClose, bpm }: { project: Project; stem: string; onClose: () => void; bpm?: number }) {
+export function DownloadDialog({ project, stem, onClose, bpm, semitones = 0 }: { project: Project; stem: string; onClose: () => void; bpm?: number; semitones?: number }) {
   const { t, lang, settings } = useApp();
   const [fmt, setFmt] = useState<ExportFormat>(settings!.export);
+  const [part, setPart] = useState<SongPart | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<{ paths: string[]; folder: string } | null>(null);
@@ -142,7 +149,7 @@ export function DownloadDialog({ project, stem, onClose, bpm }: { project: Proje
     setBusy(true);
     setErr(null);
     try {
-      setResult(await api.export(project.id, [{ ...fmt, stem }], "folder", lang, bpm));
+      setResult(await api.export(project.id, [{ ...fmt, stem }], "folder", lang, bpm, semitones, part));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -156,9 +163,10 @@ export function DownloadDialog({ project, stem, onClose, bpm }: { project: Proje
           ⬇ {t.download} · {stemLabel(project, stem, t)}
         </h2>
         <FormatPicker value={fmt} onChange={setFmt} t={t} />
-        <TempoNote project={project} bpm={bpm} t={t} />
+        <BarPicker project={project} onChange={setPart} />
+        <ChangeNote project={project} bpm={bpm} semitones={semitones} t={t} />
         <div className="filename" style={{ margin: "12px 0" }}>
-          {fileName(bpm ? { ...project, bpm } : project, stem, fmt, lang)}
+          {fileName(asExported(project, bpm, semitones), stem, fmt, lang, part)}
         </div>
         {err && <div className="error-text">{err}</div>}
         {result && <Saved result={result} t={t} />}
@@ -175,7 +183,7 @@ export function DownloadDialog({ project, stem, onClose, bpm }: { project: Proje
   );
 }
 
-export function DownloadAllDialog({ project, onClose, bpm }: { project: Project; onClose: () => void; bpm?: number }) {
+export function DownloadAllDialog({ project, onClose, bpm, semitones = 0 }: { project: Project; onClose: () => void; bpm?: number; semitones?: number }) {
   const { t, lang, settings } = useApp();
   const stems = project.stems.map((s) => s.id);
   const [checked, setChecked] = useState<Set<string>>(new Set(stems));
@@ -183,6 +191,7 @@ export function DownloadAllDialog({ project, onClose, bpm }: { project: Project;
   const [fmt, setFmt] = useState<ExportFormat>(settings!.export);
   const [fmts, setFmts] = useState<Record<string, ExportFormat>>(() => Object.fromEntries(stems.map((s) => [s, settings!.export])));
   const [mode, setMode] = useState<"folder" | "zip">("folder");
+  const [part, setPart] = useState<SongPart | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<{ paths: string[]; folder: string } | null>(null);
@@ -200,7 +209,7 @@ export function DownloadAllDialog({ project, onClose, bpm }: { project: Project;
     setBusy(true);
     setErr(null);
     try {
-      setResult(await api.export(project.id, items, mode, lang, bpm));
+      setResult(await api.export(project.id, items, mode, lang, bpm, semitones, part));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -235,14 +244,15 @@ export function DownloadAllDialog({ project, onClose, bpm }: { project: Project;
               <input type="checkbox" checked={checked.has(s)} onChange={() => toggle(s)} />
               <div>
                 <div>{stemLabel(project, s, t)}</div>
-                <div className="filename">{fileName(bpm ? { ...project, bpm } : project, s, perStem ? fmts[s] : fmt, lang)}</div>
+                <div className="filename">{fileName(asExported(project, bpm, semitones), s, perStem ? fmts[s] : fmt, lang, part)}</div>
               </div>
               {perStem && <FormatPicker compact value={fmts[s]} onChange={(f) => setFmts((x) => ({ ...x, [s]: { ...f, sample_rate: x[s].sample_rate } }))} t={t} />}
             </label>
           ))}
         </div>
         {!perStem && <FormatPicker value={fmt} onChange={setFmt} t={t} />}
-        <TempoNote project={project} bpm={bpm} t={t} />
+        <BarPicker project={project} onChange={setPart} />
+        <ChangeNote project={project} bpm={bpm} semitones={semitones} t={t} />
         <div className="field">
           <span className="muted">{t.exportAs}</span>
           <div className="chips">

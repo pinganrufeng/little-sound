@@ -49,6 +49,8 @@ class ExportIn(BaseModel):
     dest: str | None = None
     bpm: float | None = None  # export at this tempo (pitch kept)
     semitones: float = 0.0  # export in another key (tempo kept)
+    part: tuple[float, float] | None = None  # only these seconds of the song
+    part_name: str = ""
 
 
 class TempoIn(BaseModel):
@@ -423,7 +425,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             raise ValueError("Pick at least one stem.")
         if body.mode not in ("folder", "zip"):
             raise ValueError("mode must be folder or zip")
-        return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm, semitones=body.semitones)
+        return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm, semitones=body.semitones, part=body.part, part_name=body.part_name)
 
     drag_lock = threading.Lock()
 

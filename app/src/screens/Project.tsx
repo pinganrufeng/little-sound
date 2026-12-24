@@ -12,7 +12,7 @@ import ShiftPanel from "../components/ShiftPanel";
 import Confirm from "../components/Confirm";
 import CleanSplit from "../components/CleanSplit";
 import DragOut from "../components/DragOut";
-import { PLAY_STARTED, SetView, type SoloControls } from "./Live";
+import { PLAY_STARTED, SetView, transposeKey, type SoloControls } from "./Live";
 import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 
 const METRO_KEY = "littlesound.metronome";
@@ -56,18 +56,29 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   const solo = useRef<SoloControls | null>(null);
   const soloFirst = useRef<Partial<LiveSong>>({});
   const [soloPlaying, setSoloPlaying] = useState(false);
-  const wantTempo = useRef<number | null>(null); // the mix's tempo, to go back to after arranging
+  // the key the stems are moved to, and the one the audio is in now
+  const [semis, setSemis] = useState(0);
+  const [appliedKey, setAppliedKey] = useState(0);
+  // the tempo and key to go back to once the stems are loaded again (bpm null: the song's own)
+  const want = useRef<{ bpm: number | null; st: number } | null>(null);
+  const [gridRead, setGridRead] = useState(0);
   const live = project?.status === "processing";
   const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled" && j.kind === "split");
   const cleanJob = jobs.filter((j) => j.project_id === id && j.kind === "clean" && j.state !== "cancelled").pop(); // the latest one
   const instJob = jobs.filter((j) => j.project_id === id && j.kind === "instruments" && j.state !== "cancelled").pop();
   const instBusy = !!instJob && ["queued", "decoding", "separating", "saving"].includes(instJob.state);
+  /** Remember where the song is, its levels, tempo and key: its stems are about to be loaded again. */
+  const keep = (m: Mixer, playing = m.playing) => {
+    const own = !grid || Math.abs(applied - grid.bpm) < 1e-6;
+    carry.current = { pos: own ? m.position() : (m.position() * applied) / grid.bpm, playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+    want.current = own && !appliedKey ? null : { bpm: own ? null : applied, st: appliedKey };
+  };
   // the instrumental was split further: reload with its parts, keeping position and levels
   const instDone = instJob?.state === "done";
   useEffect(() => {
     if (!instDone || !project || project.stems.some((s) => s.parent === "instrumental")) return;
     const m = mixer.current;
-    if (m) carry.current = { pos: m.position(), playing: m.playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+    if (m) keep(m);
     setVersion((v) => v + 1);
   }, [instDone]); // eslint-disable-line react-hooks/exhaustive-deps
   const jobDone = job?.state === "done";
@@ -78,7 +89,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
       if (np.id !== id) return;
       const m = mixer.current;
       if (m && np.rev !== project?.rev) {
-        if (m.ids.length) carry.current = { pos: (m.position() * applied) / (grid?.bpm || applied || 1), playing: m.playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+        if (m.ids.length) keep(m);
         setNotesOpen(null);
         setVersion((v) => v + 1);
       }
@@ -92,13 +103,11 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     const m = mixer.current;
     if (to === tab) return;
     if (to === "arrange" && m) {
-      const now = Object.fromEntries(m.ids.map((s) => [s, m.state(s)]));
-      const changed = !!grid && Math.abs(applied - grid.bpm) > 1e-6;
-      carry.current = { pos: changed ? (m.position() * applied) / grid!.bpm : m.position(), playing: false, states: now };
-      wantTempo.current = changed ? applied : null;
+      keep(m, false);
       soloFirst.current = {
-        bpm: changed ? applied : null,
-        mix: Object.fromEntries(Object.entries(now).map(([s, { volume, mute, solo }]) => [s, { volume, mute, solo }])),
+        bpm: want.current?.bpm ?? null,
+        semitones: appliedKey,
+        mix: Object.fromEntries(m.ids.map((s) => [s, m.state(s)]).map(([s, st]) => [s, { volume: (st as StemState).volume, mute: (st as StemState).mute, solo: (st as StemState).solo }])),
       };
     }
     setNotesOpen(null);
@@ -120,6 +129,8 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     setLoaded(false);
     setPlaying(false);
     setWaiting(false);
+    setSemis(0);
+    setAppliedKey(0);
     m.onEnded = () => {
       setPlaying(false);
       // during a live split, the end of what's ready is not the end of the song
@@ -193,7 +204,8 @@ export default function ProjectView({ id, active = true }: { id: string; active?
         setApplied(g.bpm);
         setProject((p) => (p ? { ...p, bpm: g.bpm } : p)); // older songs get their tempo measured again
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => !gone && setGridRead((n) => n + 1));
     return () => {
       gone = true;
     };
@@ -207,28 +219,31 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     m.setMetronome(metroOn, applied, (grid.offset * grid.bpm) / applied);
   }, [metroOn, grid, applied, loaded]);
 
-  // back from arranging: the mix returns to the tempo it had
+  // the audio was loaded again (arranging, another split, new parts): back to the tempo and key it had
   useEffect(() => {
-    const w = wantTempo.current;
-    if (!w || !loaded || !grid || Math.abs(applied - grid.bpm) > 1e-6) return;
-    wantTempo.current = null;
-    if (Math.abs(w - applied) < 1e-6) return;
-    setTempo(w);
-    commitTempo(w);
-  }, [grid, applied, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+    const w = want.current;
+    if (!gridRead || !w || !loaded) return;
+    want.current = null;
+    const bpm = w.bpm && grid ? w.bpm : applied;
+    setTempo(bpm);
+    setSemis(w.st);
+    change(bpm, w.st);
+  }, [gridRead]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const commitTempo = async (v: number) => {
+  /** The stems at another tempo and key (0 BPM: a song without a known tempo). */
+  const change = async (bpm: number, st: number) => {
     const m = mixer.current;
-    if (!m || !grid || !project || Math.abs(v - applied) < 1e-6) return;
+    if (!m || !project || (Math.abs(bpm - applied) < 1e-6 && st === appliedKey)) return;
     const seq = ++tempoSeq.current;
     setStretching(true);
     try {
-      const original = Math.abs(v - grid.bpm) < 1e-6;
-      if (!original) await api.setTempo(id, v);
+      const own = !grid || Math.abs(bpm - grid.bpm) < 1e-6; // the song's own tempo
+      if (!own || st) await api.setTempo(id, own ? null : bpm, st);
       if (seq !== tempoSeq.current) return; // a newer change is on its way
-      const urls = Object.fromEntries(playStems(project).map((s) => [s, audioUrl(id, s, original ? undefined : v, 0, project.rev)]));
-      await m.swap(urls, (m.position() * applied) / v);
-      setApplied(v);
+      const urls = Object.fromEntries(playStems(project).map((s) => [s, audioUrl(id, s, own ? undefined : bpm, st, project.rev)]));
+      await m.swap(urls, bpm && applied ? (m.position() * applied) / bpm : m.position());
+      setApplied(bpm);
+      setAppliedKey(st);
       setPos(m.position());
     } catch (e) {
       setErr((e as Error).message);
@@ -236,6 +251,19 @@ export default function ProjectView({ id, active = true }: { id: string; active?
       if (seq === tempoSeq.current) setStretching(false);
     }
   };
+  // pressing + three times makes one change, not three
+  const keyTimer = useRef<number | null>(null);
+  const shiftKey = (st: number) => {
+    const v = Math.max(-12, Math.min(12, st));
+    setSemis(v);
+    if (keyTimer.current) window.clearTimeout(keyTimer.current);
+    keyTimer.current = window.setTimeout(() => {
+      keyTimer.current = null;
+      changeRef.current(tempo, v);
+    }, 450);
+  };
+  const changeRef = useRef(change);
+  changeRef.current = change;
 
   // playhead
   useEffect(() => {
@@ -326,7 +354,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     rev: `${project.rev ?? 0}|${grid?.bpm ?? ""}|${grid?.offset ?? ""}`,
     pos: pos * ratio,
     songKey: project.key,
-    semitones: 0,
+    semitones: appliedKey,
     onSeek: (s: number) => seek(s / ratio / duration),
   };
 
@@ -369,7 +397,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
           {t.bpm} <b>{project.bpm ?? "–"}</b>
         </span>
         <span>
-          {t.key} <b>{project.key ?? "–"}</b>
+          {t.key} <b className={appliedKey ? "changed" : ""}>{transposeKey(project.key, appliedKey) ?? "–"}</b>
         </span>
         <span>
           {project.source_file}
@@ -457,8 +485,20 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                     <circle cx="10.6" cy="5.8" r="1" fill="currentColor" stroke="none" />
                   </svg>
                 </button>
-                <TempoBox value={tempo} original={grid.bpm} busy={stretching} disabled={live} onChange={setTempo} onCommit={commitTempo} t={t} />
+                <TempoBox value={tempo} original={grid.bpm} busy={stretching} disabled={live} onChange={setTempo} onCommit={(v) => change(v, semis)} t={t} />
               </>
+            )}
+            {!live && loaded && (
+              <div className="keybox" title={t.keyShiftHelp}>
+                <span className="muted">{t.keyShift}</span>
+                <button className="icon" onClick={() => shiftKey(semis - 1)} disabled={semis <= -12} aria-label="−1">
+                  −
+                </button>
+                <b className={semis ? "changed" : ""}>{stretching && semis !== appliedKey ? "…" : semis > 0 ? `+${semis}` : semis}</b>
+                <button className="icon" onClick={() => shiftKey(semis + 1)} disabled={semis >= 12} aria-label="+1">
+                  +
+                </button>
+              </div>
             )}
             <button
               className={chordsOn ? "on" : ""}
@@ -472,7 +512,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
             >
               {t.hearChords}
             </button>
-            {!live && <DragOut project={project} stems={playStems(project)} bpm={tempoChanged ? applied : null} label={t.dragAll} />}
+            {!live && <DragOut project={project} stems={playStems(project)} bpm={tempoChanged ? applied : null} semitones={appliedKey} label={t.dragAll} />}
             <button className="primary" disabled={live} onClick={() => setDownloadAll(true)}>
               ⬇ {t.downloadAll}
             </button>
@@ -541,7 +581,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                           ⇆
                         </button>
                       )}
-                      {!live && <DragOut project={project} stems={[stem]} bpm={tempoChanged ? applied : null} />}
+                      {!live && <DragOut project={project} stems={[stem]} bpm={tempoChanged ? applied : null} semitones={appliedKey} />}
                       <button className="icon" disabled={live} onClick={() => setDownload(stem)} title={t.download} aria-label={t.download}>
                         ⬇
                       </button>
@@ -583,7 +623,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                       onShifted={(np) => {
                         // reload the stems with the moved one, keeping position and levels
                         const m = mixer.current;
-                        if (m) carry.current = { pos: m.position(), playing: m.playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
+                        if (m) keep(m);
                         setProject(np);
                         setVersion((v) => v + 1);
                       }}
@@ -598,8 +638,8 @@ export default function ProjectView({ id, active = true }: { id: string; active?
           </div>
         </>
       )}
-      {download && project && <DownloadDialog project={project} stem={download} bpm={tempoChanged ? applied : undefined} onClose={() => setDownload(null)} />}
-      {downloadAll && project && <DownloadAllDialog project={project} bpm={tempoChanged ? applied : undefined} onClose={() => setDownloadAll(false)} />}
+      {download && project && <DownloadDialog project={project} stem={download} bpm={tempoChanged ? applied : undefined} semitones={appliedKey} onClose={() => setDownload(null)} />}
+      {downloadAll && project && <DownloadAllDialog project={project} bpm={tempoChanged ? applied : undefined} semitones={appliedKey} onClose={() => setDownloadAll(false)} />}
     </div>
   );
 }

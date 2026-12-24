@@ -24,3 +24,6 @@ export function moveChord(name: string, semitones: number, flats: boolean): stri
   const one = (r: string) => (pitchClass(r) < 0 ? r : noteName(pitchClass(r) + semitones, flats));
   return name.replace(/^[A-G][#b]?/, one).replace(/\/([A-G][#b]?)$/, (_, r) => "/" + one(r));
 }
+
+/** a key moved for a file name: always written with sharps, like the engine does */
+export const sharpKey = (key: string, semitones: number) => (semitones ? moveChord(key, semitones, false) : key);

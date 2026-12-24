@@ -1,0 +1,42 @@
+# Copies the newest release (installers and latest.json) to the public downloads page, where
+# the app looks for updates. The code stays private. Needs the secret DOWNLOADS_TOKEN: a
+# fine-grained token of the owner that may only write "Contents" of little-sound-downloads.
+name: Public downloads page
+
+on:
+  workflow_run:
+    workflows: ["Windows installer"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TO: ${{ github.repository_owner }}/little-sound-downloads
+      TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+    steps:
+      - name: Copy the newest release
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::DOWNLOADS_TOKEN is not set, nothing copied"; exit 0; fi
+          v=$(GH_TOKEN=${{ github.token }} gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          GH_TOKEN=${{ github.token }} gh release download "$v" -R "$GITHUB_REPOSITORY" -D files
+          # what latest.json promises must be what is uploaded
+          [ "v$(jq -r .version files/latest.json)" = "$v" ]
+          for k in full small; do
+            f=files/$(basename "$(jq -r .$k.url files/latest.json)")
+            echo "$(jq -r .$k.sha256 files/latest.json)  $f" | sha256sum -c -
+          done
+          jq -r '.notes.en, "", .notes.zh, "", "Windows: download the _setup file and run it. / Windows 用户请下载 _setup 文件并运行。"' files/latest.json > notes.md
+          export GH_TOKEN=$TOKEN
+          if gh release view "$v" -R "$TO" >/dev/null 2>&1; then
+            gh release upload "$v" files/* -R "$TO" --clobber
+          else # nothing is visible until every file is there
+            gh release create "$v" files/* -R "$TO" --title "小音 Little Sound ${v#v}" --notes-file notes.md
+          fi

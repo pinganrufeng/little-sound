@@ -1,4 +1,4 @@
 {
- "en": "Version 3: arrange, automate and change key on the song page, faster and further splits, notes as MIDI, drag stems into your DAW, Sample and Reference workspaces, click in the earphones only, updates inside the app.",
- "zh": "第 3 版：在歌曲页面编排、画自动化和变调；更快的分离，鼓和人声可以继续拆分；音符导出 MIDI；把音轨拖进宿主软件；采样和参考工作区；节拍声只进耳机；在软件里更新。"
+ "en": "Splitting is faster, drums and vocals can be split further, and most of Project mode now works on a single song too. You can also drag stems into your DAW and update the app from Settings.",
+ "zh": "分离更快了，鼓和人声可以继续拆分，项目模式的大部分功能现在单独一首歌也能用。你还可以把分轨直接拖进 DAW，并在设置里更新软件。"
 }

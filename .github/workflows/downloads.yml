@@ -1,6 +1,8 @@
 # Copies the newest release (installers and latest.json) to the public downloads page, where
 # the app looks for updates. The code stays private. Needs the secret DOWNLOADS_TOKEN: a
 # fine-grained token of the owner that may only write "Contents" of little-sound-downloads.
+# The text of each release is docs/releases/<version>.md. To correct it, edit that file and
+# start this workflow by hand: it updates the text on both pages.
 name: Public downloads page
 
 on:
@@ -11,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # to set the text of the private release
 
 jobs:
   copy:
@@ -22,6 +24,10 @@ jobs:
       TO: ${{ github.repository_owner }}/little-sound-downloads
       TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: docs/releases
       - name: Copy the newest release
         run: |
           if [ -z "$TOKEN" ]; then echo "::warning::DOWNLOADS_TOKEN is not set, nothing copied"; exit 0; fi
@@ -37,10 +43,18 @@ jobs:
             f=files/$(basename "$(jq -r .$k.url files/latest.json)")
             echo "$(jq -r .$k.sha256 files/latest.json)  $f" | sha256sum -c -
           done
-          jq -r '.notes.en, "", .notes.zh, "", "Windows: download the _setup file and run it. / Windows 用户请下载 _setup 文件并运行。"' files/latest.json > notes.md
+          notes=docs/releases/${v#v}.md
+          if [ -f "$notes" ]; then
+            GH_TOKEN=${{ github.token }} gh release edit "$v" -R "$GITHUB_REPOSITORY" --notes-file "$notes"
+          else
+            echo "::warning::$notes is missing, using the short text from latest.json"
+            notes=notes.md
+            jq -r '.notes.en, "", .notes.zh' files/latest.json > "$notes"
+          fi
           export GH_TOKEN=$TOKEN
           if gh release view "$v" -R "$TO" >/dev/null 2>&1; then
             gh release upload "$v" files/* -R "$TO" --clobber
+            gh release edit "$v" -R "$TO" --notes-file "$notes"
           else # nothing is visible until every file is there
-            gh release create "$v" files/* -R "$TO" --title "小音 Little Sound ${v#v}" --notes-file notes.md
+            gh release create "$v" files/* -R "$TO" --title "小音 Little Sound ${v#v}" --notes-file "$notes"
           fi

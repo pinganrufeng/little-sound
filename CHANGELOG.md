@@ -8,6 +8,87 @@ Newest first.
 
 ---
 
+## 3.0.0 · 2026-12-24: sixteen things at once
+
+**Why:** 顾平安 asked for the whole list for version 3 and then said to build all of it, hunt for
+bugs, and only then make the installer. Splitting a song twice (normal split, then the further
+split) had taken about an hour and a half on the E7440, so faster ways came first.
+
+**What we found**
+- Meta's Demucs weights are really 16-bit numbers stored as 32-bit. Storing them as 16-bit loses
+  nothing (every weight came back identical) and halves the model files.
+- One plain htdemucs model can do the work of the three fine-tuned ones: 14.7 s instead of 42.6 s
+  for 16 s of audio. On the made-up test song it scores 1 to 2.5 dB lower (drums 19.1 against
+  21.5 dB); with real stems mixed together, almost the same. So it is a choice, "Quick", and the
+  normal split stays the default.
+- Drums into parts: LarsNet and the MDX23C drum model may not be used commercially. DrumSep v2
+  is MIT. Its kick is good; its snare was weak on the made-up song (2.7 dB). It gives cymbals and
+  toms, not hats alone. What it leaves over goes to the toms, so the parts always add up to the
+  drums exactly.
+- Lead and backing vocals: UVR's karaoke model (KARA 2). Lead 15 to 18 dB, backing 8 to 11 dB on
+  made-up backing vocals.
+- Stretching each stem on its own let them drift a few ms apart after a tempo or key change. Now
+  all stems of a song are stretched with the same cuts, so they stay locked together.
+- An installer update doesn't need the models if the PC has the same ones already.
+
+**What changed**
+1. **Straight to the cleaner split:** pick Quick, Normal or Cleaner before the split starts.
+2. **Quick split:** one model instead of three for drums, bass and the rest.
+3. **Pause and continue** a split, also after closing the app or a power cut. Finished blocks are
+   kept.
+4. **Updates inside the app:** Settings → Updates. It looks only when the button is pressed, sends
+   nothing about the user, carries on a download that broke off, checks the file (SHA-256), asks,
+   then installs and opens again. A small update leaves out the models the PC already has. The
+   installers sit in a separate public place (`little-sound-downloads`); the code stays private.
+5. **Sections, arrangement and automation on the song page**, as in Project mode.
+6. **Export only the bars you pick.**
+7. **Key change on the song page**, kept in the export.
+8. **Drums into kick, snare, cymbals and toms**, and
+9. **vocals into lead and backing.** Any split-up stem can be put back together.
+10. **Notes and chords as MIDI**, and a chord chart as text.
+11. **Drag a stem, or all of them, out of the window** into a DAW, at the tempo and key you hear.
+12. **Trim any stem, or swap it** for your own recording. The original stays and can be brought back.
+13. **Click, count-in and guide stems only in the band's earphones** (🎧 in Project mode): left/right
+    on a splitter cable, outputs 3/4 of an audio interface, or a second output with a slider to
+    line the two up. If the earphones' output disappears, the click goes silent and the app says so;
+    it never jumps to the audience's speakers.
+14. **Sample workspace:** finds single hits and different loops in a stem, saves the ones you pick
+    as a kit.
+15. **Reference workspace:** your song against another, at the same loudness, whole or stem by stem,
+    with loudness, tone and width compared in words.
+16. **Colour themes**, each with a touch of purple.
+- The installer no longer carries Microsoft's full WebView2 (about 130 MB). Windows 11 has it; on
+  a PC without it the installer fetches it, which needs internet once.
+- Removing the app now also removes its models and engine folders.
+
+**Bugs found on the way, and fixed**
+- The song page could go blank when a song's stems changed while it was open. Fixed, and a screen
+  that breaks now shows a message with a way back instead of nothing.
+- Waveforms had lost their stem's colour since 1.5.0.
+- Own recordings in mono came in 3 dB too quiet (songs already imported stay as they are).
+- The hit finder counted one deep kick several times and missed quiet hits. Now 27 of 27 known
+  hits, within 2 ms.
+- "Skip" on the opening screen couldn't be clicked: the studio's name lay over it.
+- The build stopped when FFmpeg's "latest" download was missing for a while. It now takes the newest
+  one that exists.
+
+**How it was checked**
+- Engine, with the real models on a real song: quick and normal split, pausing, both further splits
+  (parts add back up to within 0.0002), putting back together, exporting parts, bars, tempo and key.
+- Cut off in the middle and started again: the finished stems are identical to an unbroken split.
+- Loudness agrees with FFmpeg's meter (-14.47 against -14.5, -11.92 against -11.9 LUFS).
+- Earphones: with pretend devices, the click measured silent on the music's side and the music silent
+  on the click's side, in all modes.
+- Updates: against a test page with dropped connections, a damaged file, a cancel, and no internet.
+- Every older test again (pause, count-in, arrangement, export, pedal, notes, own stems, both splits),
+  and all new screens in English and 中文, dark and light.
+- On a real Windows (GitHub's): the packaged engine runs the new features, the full installer is
+  installed, updated with the small one, and removed.
+- **Not tried yet:** dragging into a real DAW, a real audio interface or second sound card, the
+  update button on a real PC, and the speed of any of it on the E7440.
+
+---
+
 ## 2.1.0 · 2026-12-23: the cleaner split, as an add-on
 
 **Why:** the guitar and piano parts still leaked into each other. 顾平安 heard the test clips of
@@ -735,25 +816,10 @@ The Version 1 plan from the original spec:
 
 ### Still to come
 
-**V2 (planned 2026-12-19, not started)**
-
-From the original plan:
-- Split stems further: drums into kick, snare, hats and cymbals; lead and backing vocals; piano, guitar, strings and synths.
-- Key detection next to the BPM box.
-- Drag stems straight into a DAW, at the chosen tempo.
+**Left from the first plans**
 - Studio mode (slowest, cleanest).
-
-Added during planning:
-- Faster High quality (lighter fp16/int8 models).
-- Pitch shift / key change, kept for export.
-- Loop and region export: pick bars on the waveform, snapped to the beat grid (顾平安 had the same idea).
+- Hats and cymbals as separate parts, if a licensed model appears.
 - Real-song quality scores, so improvements are measured.
-- Smaller installer and auto-update.
-
-顾平安's details:
-- ~~Home subtitle "Let's cook" (中文: 开整！)~~ done in 1.3.0
-- ~~About: remove "No account, no uploads."~~ done in 1.3.0
-- A few colour themes, each with touches of purple.
 - A cleaner guitar/piano splitter that can be included, and electric piano (EP) and strings as their own parts, if a licensed open model appears. (2.1.0 has the add-on.)
   - **Tested 2026-12-23, in 2.1.0 as an add-on: BS-RoFormer SW**, 6 stems, ONNX port `koidn/bs-roformer-sw-onnx`, against the 1.7.0 chain with its shipped models.
     - 10 clips of 13.35 s from Slakh2100 (computer-made music, true stems known; the model may have been trained on it). Median SDR, 1.7.0 → SW: piano 4.3 → 15.1 dB, guitar 4.0 → 13.1, bass 10.8 → 17.5, drums 13.2 → 18.5. EP reaching the piano stem 68% → 96%; EP leaking into guitar 12% → 2%; strings leaking into guitar and piano 28–55% → 4–6%. One clip (Track02000) got worse: guitar 1.9 → 0.0 dB, most of it in "other".
@@ -765,6 +831,4 @@ Added during planning:
     - **Licence checked:** no one who republishes the weights has found a licence, and the original upload is gone. The MIT-tagged 8-stem XLANCE-MSR checkpoints were fine-tuned from the same weights, so they don't settle it. No licensed guitar/piano model of this quality was found. So it is not put in an installer.
     - Not measured: the E7440's speed with it.
     - No strings stem: strings go to "other". No licence is stated by the model's author, so it is for private testing until that is settled.
-- **Own stems, next steps** (first version in 1.5.0): trim a stem's start/end; add the full song as a reference so auto-align can match each stem against the mix it came from; click and guide stems sent only to the band's earphones through a USB audio interface; replace one separated stem with your own recording. Full cut/splice editing belongs in Studio mode.
-
-- **V3:** Sample and Reference workspaces.
+- **Own stems, next steps:** add the full song as a reference so auto-align can match each stem against the mix it came from. Full cut/splice editing belongs in Studio mode.

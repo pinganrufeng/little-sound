@@ -9,31 +9,36 @@
 Drop in a song and get **Vocals, Drums, Bass and Instrumental**. Solo them, mix them, and
 download them with names your DAW will thank you for, like `Afrobeat – Drums – 102BPM – Am.wav`.
 
-Everything runs on your own computer. No account, no uploads, no internet after install.
+Everything runs on your own computer. No account, no uploads, no internet needed after install.
 English and 中文 throughout.
 
 ![The mixer view](docs/mixer.jpg)
 
 ## Download (Windows)
 
-Every push to `main` builds a Windows installer automatically. Open the latest successful run under
-**Actions → Windows installer**, download **LittleSound-Windows-installer** from "Artifacts",
-unzip it and run `Little Sound_x.y.z_x64-setup.exe`. You need about 2 GB free on C: for the install.
+Open the newest version under **Releases**, download `LittleSound_x.y.z_setup.exe` and run it. You
+need about 2 GB free on C: for the install. (The `_update` file is only for the app's own updates.)
+After that, **Settings → Updates** finds new versions when you press the button.
 
 ## What's in it
 
 | | |
 |---|---|
 | **Upload** | Drag and drop or browse, several files at once. MP3, WAV, FLAC, AIFF, AAC/M4A, OGG, OPUS, WMA, ALAC, and the audio of MP4/MOV/MKV. Shows length, sample rate, bit depth, BPM and key. |
-| **Split** | Vocals, Drums, Bass, Instrumental. Real progress with time left, cancel any time, Try again if something fails. |
+| **Split** | Vocals, Drums, Bass, Instrumental. Quick, normal or cleaner. Real progress with time left, pause and continue (also after closing the app), cancel any time, Try again if something fails. |
 | **Mixer** | A colour-coded waveform per stem with zoom, plus play, solo, mute, volume and pan. |
 | **Download** | WAV/AIFF (16, 24, 32-bit float), FLAC, MP3, AAC, OGG at 44.1/48/96 kHz. Download all as a folder or ZIP, one format or one per stem. Every stem starts at 0:00 and has the same length. |
 | **Project mode** | Sets of up to 50 songs for playing live. Each song keeps its own tempo, key, loops and mix. Numbered loops in colour that chain (plays × N, until cue, fade-out), snap grid, undo/redo, keyboard control and a stage view. |
-| **Split further** | The instrumental into guitar, piano and keys & other. |
-| **Sections & arrangement** | Project mode: mark and name the parts of a song, line them up in any order (a chorus twice, a body again…), and draw each stem's volume, filter and pan per part. Export the result as one file (WAV, FLAC, MP3…). Repeat or hold a part until you press Enter, and keep several versions (Full, Short) of one song. |
+| **Split further** | The instrumental into guitar, piano and keys & other; the drums into kick, snare, cymbals and toms; the vocals into lead and backing. Parts can be put back together. |
+| **Sample** | Finds the single hits and the different loops in a stem. Listen, pick, save as a kit. |
+| **Reference** | Your song against another at the same loudness, whole or stem by stem, with loudness, tone and width compared. |
+| **Sections & arrangement** | In Project mode and on the song page: mark and name the parts of a song, line them up in any order (a chorus twice, a body again…), and draw each stem's volume, filter and pan per part. Export the result as one file (WAV, FLAC, MP3…). Repeat or hold a part until you press Enter, and keep several versions (Full, Short) of one song. |
 | **Foot pedal & MIDI** | Project mode: teach the app a USB foot pedal or a key of a MIDI keyboard for play/pause, go on, next song and more. Works with pedals that type keys and pedals that send MIDI. |
+| **Click in the earphones** | Project mode: click, count-in and guide stems only for the band: on one side of a splitter cable, on outputs 3/4 of an audio interface, or on a second output. |
 | **Cleaner split (add-on)** | A second split with far less piano in the guitar and guitar in the piano. Needs a model file you download yourself (its makers published no licence, so it is not included) and 8 GB of memory. Both splits are kept: switch between them while the song plays. |
-| **Notes & chords** | Click ♪ on an instrument to see the notes it plays, and turn on Chords to see them move with the song. Wrong ones can be corrected by hand. |
+| **Notes & chords** | Click ♪ on an instrument to see the notes it plays, and turn on Chords to see them move with the song. Wrong ones can be corrected by hand. Save them as MIDI or as a chord chart. |
+| **Into your DAW** | Drag a stem, or all of them, out of the window at the tempo and key you hear. Export only the bars you pick. |
+| **Trim & swap** | Trim any stem or replace it with your own recording. The original stays. |
 | **Import my stems** | Already have the stems? Make a song from them (any number, a whole folder at once), names and colours guessed from the file names. Move a stem that is out of place earlier or later, by beat, by ms or with auto-align. |
 | **History** | Every split saved on your machine. Search, rename, re-export, delete, and a storage meter. |
 | **Hardware** | Uses the GPU (DirectML or CUDA) when it can, and switches to the CPU by itself when the GPU can't cope. |
@@ -48,9 +53,9 @@ Every version, why it was made and what changed: see [CHANGELOG.md](CHANGELOG.md
 ## Roadmap
 
 1. ✅ **v1**: splash, language switch, upload, main split, stem cards, downloads, history
-2. **v2**: split further (kick, snare, hats… / lead and backing vocals / guitar, keys…), drag to DAW, Studio quality mode
-3. **v3**: Sample workspace (one-shots, loops) and Reference workspace (A/B against a pro track)
-4. Later: macOS, mobile, MIDI export of drums
+2. ✅ **v2**: Project mode, arrangement, pedals, notes and chords, the cleaner split
+3. ✅ **v3**: further splits, Sample and Reference workspaces, drag to DAW, updates in the app
+4. Later: Studio quality mode, macOS, mobile
 
 ## How it is built
 
@@ -90,8 +95,10 @@ Visual Studio Build Tools ("Desktop development with C++"):
 ```
 
 The script downloads the models and FFmpeg once, packages the engine with PyInstaller,
-and runs `tauri build`. The installer lands in `app\src-tauri\target\release\bundle\nsis\`.
-It includes the WebView2 runtime, models and FFmpeg, so it installs and runs with no internet.
+and runs `tauri build`. Two installers land in `build\release\`: the full
+one, with models and FFmpeg, and a small update without them, plus `latest.json`, which tells the app
+about the version (`scripts/release_files.py`; what's new comes from `scripts/whats_new.json`). Only a
+PC without WebView2 (Windows 11 has it) needs internet to install.
 
 ## Run it for development
 
@@ -127,5 +134,4 @@ for measuring separation without copyrighted music.
 ## Not done yet
 
 * Vocal quality on real songs has not been rated yet.
-* The model update check is a switch that stays off; there is no network code.
-* Split further, drag to DAW and the Studio mode are v2; Sample and Reference workspaces are v3.
+* Not tried yet: dragging into a real DAW, a real audio interface, the update button on a real PC.

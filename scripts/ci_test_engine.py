@@ -31,6 +31,14 @@ def call(method, path, body=None, raw=None, ctype="application/json"):
         return json.loads(r.read())
 
 
+def finish(job):
+    """Wait for a job; it must end well."""
+    while (k := next(x for x in call("GET", "/api/jobs") if x["id"] == job["id"]))["state"] not in ("done", "error", "cancelled", "paused"):
+        time.sleep(0.5)
+    assert k["state"] == "done", k
+    return k
+
+
 try:
     print("health:", call("GET", "/api/health"))
     item = call("POST", "/api/import/path", {"path": os.path.join(work, "mix.wav")})
@@ -68,6 +76,36 @@ try:
     kids = [s["id"] for s in proj["stems"] if s["parent"] == "instrumental"]
     assert kids == ["instrumental-guitar", "instrumental-piano", "instrumental-other"], proj["stems"]
     print(f"instrumental split in {time.time() - t1:.1f} s:", kids)
+    # the drums and the vocals further, then the drums' parts put back together
+    for kind, stem, names in (("drums", "drums", ["kick", "snare", "cymbals", "toms"]), ("vocals", "vocals", ["lead", "backing"])):
+        t1 = time.time()
+        finish(call("POST", f"/api/projects/{pid}/split-further/{kind}"))
+        kids = [s["id"] for s in call("GET", f"/api/projects/{pid}")["stems"] if s["parent"] == stem]
+        assert kids == [f"{stem}-{n}" for n in names], kids
+        print(f"{kind} split further in {time.time() - t1:.1f} s:", kids)
+    out = call("POST", f"/api/projects/{pid}/export", {"items": [{"stem": "drums-kick", "format": "wav", "bit_depth": 24}], "mode": "folder", "lang": "en", "dest": os.path.join(work, "exports"), "part": [2.0, 6.0], "part_name": "Bars 2-3"})
+    assert "Bars 2-3" in os.path.basename(out["paths"][0]), out
+    # Sample and Reference
+    hits = call("GET", f"/api/projects/{pid}/samples/drums-kick")
+    assert hits, "no kicks found"
+    kit = call("POST", f"/api/projects/{pid}/save-kit", {"items": [{"stem": "drums-kick", "type": "hit", "start": hits[0]["start"], "end": hits[0]["end"], "name": "Kick 1"}], "folder": "CI kit"})
+    print(f"samples: {len(hits)} kicks, kit saved:", kit)
+    print("measured:", str(call("GET", f"/api/projects/{pid}/measure"))[:200])
+    call("DELETE", f"/api/projects/{pid}/parts/drums")
+    assert not [s for s in call("GET", f"/api/projects/{pid}")["stems"] if s["parent"] == "drums"]
+    # the quick split, paused and continued on the way
+    qj = call("POST", "/api/jobs", {"import_id": call("POST", "/api/import/path", {"path": os.path.join(work, "mix.wav")})["id"], "name": "CI quick", "split": "quick"})
+    t1 = time.time()
+    while next(x for x in call("GET", "/api/jobs") if x["id"] == qj["id"])["progress"] < 0.2:
+        time.sleep(0.2)
+    call("POST", f"/api/jobs/{qj['id']}/pause")
+    while (k := next(x for x in call("GET", "/api/jobs") if x["id"] == qj["id"]))["state"] not in ("paused", "done", "error"):
+        time.sleep(0.2)
+    assert k["state"] == "paused", k
+    call("POST", f"/api/jobs/{qj['id']}/resume")
+    finish(qj)
+    print(f"quick split, paused once, in {time.time() - t1:.1f} s")
+    proj = call("GET", f"/api/projects/{pid}")
     # the cleaner splitter, with a tiny stand-in for the model (the real one is never shipped)
     fake = os.path.join(work, "clean-test.onnx")
     subprocess.check_call([sys.executable, os.path.join(ROOT, "scripts", "make_test_clean_model.py"), fake])
@@ -94,6 +132,8 @@ try:
             h = call("GET", f"/api/projects/{pid}/hear/{what}")
         assert h["state"] == "done" and h["items"], h
         print(f"heard {what} in {time.time() - t2:.1f} s:", h["items"][:4])
+    notes = call("POST", f"/api/projects/{pid}/save-notes", {"what": "bass", "kind": "midi", "label": "Bass"})
+    print("notes saved:", notes)
     # Project mode
     live = call("POST", "/api/live", {"name": "CI set"})
     live["songs"] = [{"pid": pid, "loops": [{"id": "a", "start": 1, "end": 3, "repeats": 2, "fade": 0, "color": "#fff"}]}]

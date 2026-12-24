@@ -2075,3 +2075,24 @@ button.icon.on-soft {
     transform: rotate(360deg);
   }
 }
+
+/* trim and swap, under moving a stem */
+.shift-panel .edit-line {
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+.shift-panel .edit-line input:not([type="file"]) {
+  width: 92px;
+  padding: 6px 10px;
+  background: var(--card);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.save-notes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

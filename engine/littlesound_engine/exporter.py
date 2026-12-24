@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import zipfile
 
-from . import audio_io, naming, timestretch
+from . import audio_io, midi, naming, timestretch
 from .audio_io import ExportFormat
 from .library import Library
 
@@ -20,6 +20,8 @@ def transpose_key(key, semitones: float):
     """'Am' up 2 -> 'Bm'. Keys that can't be read, or non-whole shifts, come back as they are."""
     if not key or abs(semitones) < 1e-3 or abs(semitones - round(semitones)) > 1e-3:
         return key
+    if "/" in key:  # a chord over another bass note
+        return "/".join(transpose_key(part, semitones) for part in key.split("/"))
     root = key[:2] if len(key) > 1 and key[1] in "#b" else key[:1]
     rest = key[len(root):]
     root = FLATS.get(root, root)
@@ -163,3 +165,31 @@ def for_drag(lib: Library, project_id: str, stems: list[str], lang: str = "en", 
         lib._write_json(index, made)
     paths = [ready(s) for s in stems]
     return {"paths": paths, "folder": os.path.dirname(paths[0])}
+
+
+def save_notes(lib: Library, project_id: str, what: str, kind: str, label: str, items: list | None, text: str = "",
+               bpm: float | None = None, semitones: float = 0.0) -> dict:
+    """The notes of a stem or the chords (`items`, song time and key) as MIDI, or `text` as a
+    chord chart, in the output folder at the tempo and key you hear."""
+    project = lib.get(project_id)
+    root = lib.settings()["output_dir"]
+    os.makedirs(root, exist_ok=True)
+    own = float(project.get("bpm") or 120)
+    out_bpm = float(bpm or own)
+    if not 20 <= out_bpm <= 400:
+        raise ValueError("Tempo must be between 20 and 400 BPM.")
+    st = int(round(semitones))
+    if kind not in ("midi", "text"):
+        raise ValueError("kind must be midi or text")
+    name = naming.stem_filename(project["name"], what, out_bpm if project.get("bpm") else None, transpose_key(project.get("key"), st),
+                                "mid" if kind == "midi" else "txt", label=label)
+    dest = os.path.join(root, naming.unique(lambda n: os.path.exists(os.path.join(root, n)), name))
+    if kind == "text":
+        with open(dest, "w", encoding="utf-8-sig", newline="\r\n") as f:  # opens right in Notepad, 中文 too
+            f.write(text)
+    elif what == "chords":
+        notes = [(a, b, p + st, 0.6) for a, b, n in items for p in midi.chord_notes(n)]
+        midi.write(dest, label, notes, own, out_bpm, [(a, transpose_key(n, st)) for a, _, n in items if n])
+    else:
+        midi.write(dest, label, [(a, b, p + st, v) for a, b, p, v in items], own, out_bpm)
+    return {"paths": [dest], "folder": root}

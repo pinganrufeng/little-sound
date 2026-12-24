@@ -11,7 +11,7 @@ import uuid
 
 import numpy as np
 
-from . import analysis, audio_io
+from . import analysis, audio_io, own_stems
 from .device import total_ram_bytes
 from .library import Library
 from .separators.base import CancelledError
@@ -474,10 +474,9 @@ class JobManager:
         if src:
             return audio_io.decode(src)
         # the original was removed to save space: the first split's stems add back up to it
-        p = self.lib.get(pid)
-        gains = p.get("stem_gain", {})
-        tops = [s["id"] for s in p["stems"] if not s.get("parent")]
-        return sum(audio_io.decode(self.lib.play_path(pid, s)) * float(gains.get(s, 1.0)) for s in tops)
+        tops = [s["id"] for s in self.lib.get(pid)["stems"] if not s.get("parent")]
+        found = [own_stems.original(self.lib, pid, s) for s in tops]
+        return sum(audio_io.decode(path) * gain for path, gain in found)
 
     def _run_clean(self, job: Job):
         import shutil

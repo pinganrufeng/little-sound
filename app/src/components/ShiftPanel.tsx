@@ -1,10 +1,19 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
 import { api, stemLabel, type Project } from "../api";
+import Confirm from "./Confirm";
 
-/** Move one of your own stems earlier or later. Every change is made from the stem
- *  as imported, so nothing is lost; Reset puts it back. */
-export default function ShiftPanel({ project, stem, bpm, onShifted }: { project: Project; stem: string; bpm: number | null; onShifted: (p: Project) => void }) {
+const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
+
+/** "1:23.5", "83.5" → seconds; NaN when it can't be read */
+export function readClock(x: string): number {
+  const p = x.trim().split(":").map(Number);
+  return x.trim() === "" || p.length > 2 || p.some((n) => !(n >= 0)) ? NaN : p.length === 2 ? p[0] * 60 + p[1] : p[0];
+}
+
+/** Move a stem earlier or later, keep only a part of it, or put your own recording in its
+ *  place. Every change is made from the stem as it came, so nothing is lost. */
+export default function ShiftPanel({ project, stem, bpm, pos, onShifted }: { project: Project; stem: string; bpm: number | null; pos: number; onShifted: (p: Project) => void }) {
   const { t } = useApp();
   const cur = project.stem_shift?.[stem] ?? 0;
   const [busy, setBusy] = useState(false);
@@ -14,20 +23,41 @@ export default function ShiftPanel({ project, stem, bpm, onShifted }: { project:
   const [hint, setHint] = useState<{ shift: number; move: number; confidence: number } | null>(null);
   const others = project.stems.filter((s) => s.id !== stem && !project.stems.some((c) => c.parent === s.id));
 
-  const go = async (seconds: number) => {
-    const s = Math.round(Math.max(-60, Math.min(60, seconds)) * 1000) / 1000;
-    if (Math.abs(s - cur) < 0.0005) return;
+  const trim = project.stem_trim?.[stem];
+  const [from, setFrom] = useState(trim ? clock(trim[0]) : "");
+  const [to, setTo] = useState(trim ? clock(trim[1]) : "");
+  const mine = project.stem_swap?.[stem];
+  const [ask, setAsk] = useState<{ message: string; action: string; run: () => void } | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setFrom(trim ? clock(trim[0]) : "");
+    setTo(trim ? clock(trim[1]) : "");
+  }, [trim?.[0], trim?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const change = async (run: () => Promise<Project>) => {
     setBusy(true);
     setErr(null);
     setHint(null);
     try {
-      onShifted(await api.shiftStem(project.id, stem, s));
+      onShifted(await run());
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const go = (seconds: number) => {
+    const s = Math.round(Math.max(-60, Math.min(60, seconds)) * 1000) / 1000;
+    if (Math.abs(s - cur) >= 0.0005) change(() => api.shiftStem(project.id, stem, s));
+  };
+  const cut = () => {
+    const a = from.trim() ? readClock(from) : 0;
+    const b = to.trim() ? readClock(to) : project.info.duration;
+    if (!(a < b)) return setErr(t.trimBad);
+    change(() => api.trimStem(project.id, stem, [a, b]));
+  };
+  const swap = (f: File) => change(async () => api.swapStem(project.id, stem, (await api.ownStemFile(f))[0].id));
+  const pick = () => file.current?.click();
   const auto = async () => {
     setBusy(true);
     setErr(null);
@@ -103,6 +133,51 @@ export default function ShiftPanel({ project, stem, bpm, onShifted }: { project:
           </>
         )}
       </div>
+      <div className="row wrap edit-line">
+        <b>✂ {t.trimTitle}</b>
+        <span className="muted">{t.trimHelp}</span>
+        <div className="spacer" />
+        <input value={from} placeholder={clock(0)} aria-label={t.trimFrom} disabled={busy} onChange={(e) => setFrom(e.target.value)} onKeyDown={(e) => e.key === "Enter" && cut()} />
+        <button disabled={busy} title={t.trimHere} onClick={() => setFrom(clock(pos))}>
+          {t.trimStartHere}
+        </button>
+        <span>→</span>
+        <input value={to} placeholder={clock(project.info.duration)} aria-label={t.trimTo} disabled={busy} onChange={(e) => setTo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && cut()} />
+        <button disabled={busy} title={t.trimHere} onClick={() => setTo(clock(pos))}>
+          {t.trimEndHere}
+        </button>
+        <button className="primary" disabled={busy || (!from.trim() && !to.trim())} onClick={cut}>
+          {t.trimDo}
+        </button>
+        <button className="ghost" disabled={busy || !trim} onClick={() => change(() => api.trimStem(project.id, stem, []))}>
+          ↺ {t.trimAll}
+        </button>
+      </div>
+      <div className="row wrap edit-line">
+        <b>🎙 {t.swapTitle}</b>
+        <span className="muted">{mine ? t.swapNow.replace("{file}", mine) : t.swapHelp}</span>
+        <div className="spacer" />
+        <input
+          ref={file}
+          type="file"
+          accept="audio/*,video/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) swap(f);
+          }}
+        />
+        <button disabled={busy} onClick={() => (mine ? setAsk({ message: t.swapAgainAsk.replace("{file}", mine), action: t.swapDo, run: pick }) : pick())}>
+          {t.swapDo}
+        </button>
+        {mine && (
+          <button className="ghost" disabled={busy} onClick={() => setAsk({ message: t.swapBackAsk.replace("{file}", mine), action: t.swapBack, run: () => change(() => api.unswapStem(project.id, stem)) })}>
+            ↺ {t.swapBack}
+          </button>
+        )}
+      </div>
+      {ask && <Confirm message={ask.message} action={ask.action} onNo={() => setAsk(null)} onYes={() => (setAsk(null), ask.run())} />}
       {busy && <div className="muted" style={{ marginTop: 6 }}>{t.shiftMoving}</div>}
       {hint && !busy && (
         <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>

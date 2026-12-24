@@ -355,6 +355,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     pos: pos * ratio,
     songKey: project.key,
     semitones: appliedKey,
+    bpm: tempoChanged ? applied : null,
     onSeek: (s: number) => seek(s / ratio / duration),
   };
 
@@ -576,11 +577,11 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                           ♪
                         </button>
                       )}
-                      {project.kind === "own" && !live && (
+                      {!live && (
                         <button
-                          className={`icon ${shiftOpen === stem ? "on" : project.stem_shift?.[stem] ? "on-soft" : ""}`}
-                          title={`${t.shiftTitle}${project.stem_shift?.[stem] ? ` (${Math.round(project.stem_shift[stem] * 1000)} ms)` : ""}`}
-                          aria-label={t.shiftTitle}
+                          className={`icon ${shiftOpen === stem ? "on" : project.stem_shift?.[stem] || project.stem_trim?.[stem] || project.stem_swap?.[stem] ? "on-soft" : ""}`}
+                          title={`${t.editStem}${project.stem_shift?.[stem] ? ` (${Math.round(project.stem_shift[stem] * 1000)} ms)` : ""}`}
+                          aria-label={`${t.editStem} (${stemLabel(project, stem, t)})`}
                           aria-pressed={shiftOpen === stem}
                           onClick={() => setShiftOpen(shiftOpen === stem ? null : stem)}
                         >
@@ -621,10 +622,11 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                     </div>
                   </div>
                   {notesOpen === stem && !live && loaded && <NotesPanel {...heardAt} stem={stem} color={stemColor(project, stem)} grid={grid} onClose={() => setNotesOpen(null)} />}
-                  {shiftOpen === stem && project.kind === "own" && (
+                  {shiftOpen === stem && !live && loaded && (
                     <ShiftPanel
                       project={project}
                       stem={stem}
+                      pos={pos * ratio}
                       bpm={grid?.bpm ?? project.bpm}
                       onShifted={(np) => {
                         // reload the stems with the moved one, keeping position and levels

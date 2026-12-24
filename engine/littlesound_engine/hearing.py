@@ -54,7 +54,7 @@ class Hearing:
         """What the result depends on: if this changes, it is worked out again."""
         # rev: your own stems were moved. (Switching between two splits also raises it, but
         # each split keeps its own notes, and the chords belong to the song.)
-        key = {"version": VERSION, "rev": project.get("rev", 0) if project.get("kind") == "own" else 0}
+        key = {"version": VERSION, "rev": project.get("rev", 0) if project.get("kind") == "own" else project.get("edits", 0)}
         if what == CHORDS:
             g = self.grid(project["id"])
             key["bpm"], key["offset"] = g["bpm"], round(float(g["offset"] or 0), 3)

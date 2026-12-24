@@ -1,25 +1,22 @@
 import { useEffect, useState } from "react";
 import { useApp } from "../App";
-import { api, playStems, type LoopDef, type Project, type SongPart } from "../api";
-import { autoBounds } from "../audio/bounds";
+import type { Project, SongPart } from "../api";
+import { songBars, type SongBars } from "../audio/bars";
 
 /** "Whole song" or only the bars you pick. Bar 1 is the same one as in Sections & arrangement. */
 export default function BarPicker({ project, onChange }: { project: Project; onChange: (p: SongPart | null) => void }) {
   const { t } = useApp();
-  const [song, setSong] = useState<{ start: number; bar: number; count: number; sections: LoopDef[] } | null>(null);
+  const [song, setSong] = useState<SongBars | null>(null);
   const [on, setOn] = useState(false);
   const [from, setFrom] = useState("1");
   const [to, setTo] = useState("8");
   useEffect(() => {
     let gone = false;
-    Promise.all([api.grid(project.id), api.peaks(project.id), api.arrange(project.id)])
-      .then(([g, pk, a]) => {
-        if (gone || !g.bpm) return;
-        const start = a.song?.start ?? autoBounds(pk, playStems(project), project.info.duration, { bpm: g.bpm, offset: g.offset }).start;
-        const bar = ((a.song?.beatsPerBar ?? 4) * 60) / g.bpm;
-        const count = Math.max(1, Math.ceil((project.info.duration - start) / bar - 0.02));
-        setSong({ start, bar, count, sections: a.song?.sections ?? [] });
-        setTo((x) => String(Math.min(+x, count)));
+    songBars(project)
+      .then((b) => {
+        if (gone || !b) return;
+        setSong(b);
+        setTo((x) => String(Math.min(+x, b.count)));
       })
       .catch(() => {});
     return () => {

@@ -5,9 +5,11 @@ A song made here looks like any split song to the rest of the app:
     projects/<id>/stems/<stem>.flac  every stem, all the same length, starting at 0:00
     project.json "stems": [{"id", "parent": None, "label", "color"}], "kind": "own"
 
-Moving a stem in time never loses audio: the first move keeps the stem as it was
-imported in stems_orig/<stem>.flac, and every move is made from that copy, with the
-total shift in project.json "stem_shift" (seconds, + = later).
+Changing a stem never loses audio, and works on split songs too: the first change keeps the
+stem as it came in stems_orig/<stem>.flac (stems_orig-clean/ for the cleaner split), and every
+change is made from that copy, or from stems_orig/<stem>.swap.flac, a recording put in its
+place. project.json holds "stem_shift" (seconds, + = later), "stem_trim" ([from, to]) and
+"stem_swap" (the file's name).
 """
 from __future__ import annotations
 
@@ -34,6 +36,13 @@ def stem_id(label: str, taken: set[str]) -> str:
     return sid
 
 
+def _decode_own(path: str) -> np.ndarray:
+    """[2, N] at 44.1 kHz. A mono file sounds as loud as in any player: ffmpeg alone would
+    turn it down by 3 dB when it makes two channels of it."""
+    a = audio_io.decode(path)
+    return a * np.float32(2 ** 0.5) if audio_io.probe(path).channels == 1 else a
+
+
 def create(lib: Library, name: str, stems: list[dict], progress=None) -> dict:
     """stems: [{"path", "file", "label", "color"}]. Returns the new project."""
     if not stems:
@@ -51,7 +60,7 @@ def create(lib: Library, name: str, stems: list[dict], progress=None) -> dict:
         decoded = []
         taken: set[str] = set()
         for k, s in enumerate(stems):
-            a = audio_io.decode(s["path"])  # [2, N] at 44.1 kHz
+            a = _decode_own(s["path"])
             a = a[:, :n]
             if a.shape[1] < n:
                 a = np.pad(a, ((0, 0), (0, n - a.shape[1])))
@@ -103,49 +112,118 @@ def _read(path: str) -> np.ndarray:
     return a.T.copy()
 
 
-def shift(lib: Library, pid: str, stem: str, seconds: float) -> dict:
-    """Move a stem so it starts `seconds` later (negative: earlier) than imported."""
+def _orig_dir(lib: Library, pid: str, split: str) -> str:
+    return lib.path(pid, "stems_orig" if split == "first" else f"stems_orig-{split}")
+
+
+def change(lib: Library, pid: str, stem: str, shift: float | None = None, trim: list | None = None, swap: str | None = None,
+           swap_name: str = "") -> dict:
+    """Move, trim or swap one stem of the split in use. What is None stays as it is.
+
+    shift: seconds later (negative: earlier) than it came. trim: [from, to] in song seconds,
+    silent outside; [] is the whole stem. swap: a sound file to use instead; "" goes back to
+    the song's own. The stem as it came is kept, and every change is made from it.
+    """
     import json
 
     project = lib.get(pid)
     if stem not in [s["id"] for s in project.get("stems", [])]:
         raise KeyError(stem)
-    if abs(seconds) > 60:
+    if project.get("status") != "done":
+        raise ValueError("The song is still being split.")
+    if shift is not None and abs(shift) > 60:
         raise ValueError("A stem can move at most 60 seconds.")
-    cur = lib.path(pid, "stems", f"{stem}.flac")
+    split = lib.split_of(project)
+    cur = os.path.join(lib.stems_dir(pid, split), f"{stem}.flac")
     if not os.path.exists(cur):
-        raise ValueError("Only FLAC stems can be moved. Open the song once so it is converted.")
-    orig_dir = lib.path(pid, "stems_orig")
-    orig = os.path.join(orig_dir, f"{stem}.flac")
+        raise ValueError("Only FLAC stems can be changed. Open the song once so it is converted.")
+    folder = _orig_dir(lib, pid, split)
+    orig = os.path.join(folder, f"{stem}.flac")
+    mine = os.path.join(folder, f"{stem}.swap.flac")
+    os.makedirs(folder, exist_ok=True)
+    gains = dict(project.get("stem_gain", {}))
+    kept_gain = dict(project.get("orig_gain", {}))  # the original's own gain, while something else is in its place
     if not os.path.exists(orig):
-        os.makedirs(orig_dir, exist_ok=True)
-        shutil.copy2(cur, orig)
-    a = _read(orig)
-    n = a.shape[1]
-    k = int(round(seconds * audio_io.SR))
-    out = np.zeros_like(a)
-    if k >= 0:
-        out[:, k:] = a[:, : n - k] if k < n else 0
-    else:
-        out[:, : n + k] = a[:, -k:] if -k < n else 0
+        shutil.copy2(cur, orig + ".tmp")
+        os.replace(orig + ".tmp", orig)
+    n = _read(orig).shape[1] if swap else None
+    names = dict(project.get("stem_swap", {}))
     bits = int(lib.settings().get("stem_bits", 16))
+    if swap:
+        a = _decode_own(swap)[:, :n]
+        a = np.pad(a, ((0, 0), (0, n - a.shape[1])))
+        g = audio_io.write_stem(mine + ".tmp.flac", a, bits)
+        os.replace(mine + ".tmp.flac", mine)
+        if stem not in names:
+            kept_gain[stem] = float(gains.get(stem, 1.0))
+        gains[stem] = g
+        names[stem] = swap_name or os.path.basename(swap)
+    elif swap == "" and stem in names:
+        names.pop(stem)
+        gains[stem] = kept_gain.pop(stem, 1.0)
+        os.remove(mine)
+    if gains.get(stem, 1.0) <= 1.0:
+        gains.pop(stem, None)
+    shifts = dict(project.get("stem_shift", {}))
+    trims = dict(project.get("stem_trim", {}))
+    if swap is not None:  # another recording starts with a clean slate
+        shifts.pop(stem, None)
+        trims.pop(stem, None)
+
+    a = _read(mine if stem in names else orig)
+    n = a.shape[1]
+    if shift is not None:
+        shifts[stem] = int(round(shift * audio_io.SR)) / audio_io.SR
+    if trim is not None:
+        if trim and not 0 <= trim[0] < trim[1]:
+            raise ValueError("The end must come after the start.")
+        trims[stem] = [round(float(trim[0]), 4), round(float(trim[1]), 4)] if trim else None
+    k = int(round(shifts.get(stem, 0) * audio_io.SR))
+    out = np.zeros_like(a)
+    if 0 <= k < n:
+        out[:, k:] = a[:, : n - k]
+    elif -n < k < 0:
+        out[:, : n + k] = a[:, -k:]
+    if trims.get(stem):
+        x, y = (min(n, int(round(t * audio_io.SR))) for t in trims[stem])
+        fade = min(220, (y - x) // 2)  # 5 ms, so the cut doesn't click
+        ramp = np.linspace(0, 1, fade, dtype=np.float32)
+        if x > 0:
+            out[:, :x] = 0
+            out[:, x: x + fade] *= ramp
+        if y < n:
+            out[:, y:] = 0
+            out[:, y - fade: y] *= ramp[::-1]
     tmp = cur + ".tmp.flac"
     audio_io.write_stem(tmp, out, bits)  # already within full scale: the stored gain still applies
     os.replace(tmp, cur)
-    shifts = dict(project.get("stem_shift", {}))
-    if k == 0:
-        shifts.pop(stem, None)
-    else:
-        shifts[stem] = k / audio_io.SR
-    project["stem_shift"] = shifts
+    project = lib.get(pid)  # it may have been renamed meanwhile
+    project["stem_shift"] = {s: v for s, v in shifts.items() if v}
+    project["stem_trim"] = {s: v for s, v in trims.items() if v}
+    project["stem_swap"] = names
+    project["orig_gain"] = kept_gain
+    project["stem_gain"] = gains
     project["rev"] = int(project.get("rev", 0)) + 1  # new audio: players fetch it again
+    project["edits"] = int(project.get("edits", 0)) + 1  # and its notes are listened to again
     lib.save(project)
-    pk_path = lib.path(pid, "peaks.json")
-    peaks = json.load(open(pk_path)) if os.path.exists(pk_path) else {}
+    pk_path = lib.peaks_path(pid, split)
+    peaks = {}
+    if os.path.exists(pk_path):
+        with open(pk_path, encoding="utf-8") as f:
+            peaks = json.load(f)
     peaks[stem] = analysis.peaks(out, 6000)
     lib._write_json(pk_path, peaks)
     shutil.rmtree(lib.path(pid, "tempo"), ignore_errors=True)  # tempo/key copies are out of date
     return project
+
+
+def original(lib: Library, pid: str, stem: str, split: str = "first") -> tuple[str, float]:
+    """The stem as it was split, whatever was done to it since, and its gain."""
+    p = lib.get(pid)
+    doc = p if lib.split_of(p) == split else p.get("sets", {}).get(split, {})
+    gain = doc.get("orig_gain", {}).get(stem) or doc.get("stem_gain", {}).get(stem, 1.0)
+    path = os.path.join(_orig_dir(lib, pid, split), f"{stem}.flac")
+    return (path if os.path.exists(path) else lib.play_path(pid, stem, split)), float(gain)
 
 
 # ---- auto-align ------------------------------------------------------------------

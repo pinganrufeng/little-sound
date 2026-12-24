@@ -773,6 +773,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
       pos,
       songKey: proj.key,
       semitones: song.semitones,
+      bpm: song.bpm,
       onSeek: (s: number) => {
         seeked.current = true;
         pl?.seek(s / curRatio.current);

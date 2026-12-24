@@ -15,6 +15,7 @@ Layout of the data folder:
     projects/<id>/arrange.json      the song page's sections, arrangements, tempo and levels
     projects/<id>/*-work/           finished steps of a split that is running or paused
     projects/<id>/drag.json         files already made for dragging into another program
+    projects/<id>/stems_orig/       stems as they came, once they were moved, trimmed or swapped
     projects/<id>/tempo/            a tempo/key-changed copy for playback (one at a time)
     Songs split before 1.3 have stems/<stem>.wav (32-bit float) and preview/<stem>.wav (16-bit);
     compact() turns those into FLAC.
@@ -179,6 +180,9 @@ class Library:
     def delete(self, pid: str) -> None:
         shutil.rmtree(self.path(pid), ignore_errors=True)
 
+    # what project.json says about the split in use; "sets" keeps the same for the other one
+    SPLIT_KEYS = {"stems": [], "stem_gain": {}, "stem_shift": {}, "stem_trim": {}, "stem_swap": {}, "orig_gain": {}}
+
     # ---- two splits of one song: "first" and "clean" ------------------------
     @staticmethod
     def split_of(project: dict) -> str:
@@ -205,8 +209,8 @@ class Library:
         if split not in sets:
             raise KeyError(split)
         if split != now:
-            sets[now] = {"stems": p["stems"], "stem_gain": p.get("stem_gain", {})}
-            p.update(sets[split], split=split, rev=int(p.get("rev", 0)) + 1)  # new audio: players fetch it again
+            sets[now] = {k: p.get(k, empty) for k, empty in self.SPLIT_KEYS.items()}
+            p.update({k: sets[split].get(k, empty) for k, empty in self.SPLIT_KEYS.items()}, split=split, rev=int(p.get("rev", 0)) + 1)  # new audio: players fetch it again
             self.save(p)
         return p
 
@@ -219,6 +223,7 @@ class Library:
         del p["sets"][split]
         self.save(p)
         shutil.rmtree(self.stems_dir(pid, split), ignore_errors=True)
+        shutil.rmtree(self.path(pid, "stems_orig" if split == "first" else f"stems_orig-{split}"), ignore_errors=True)
         if os.path.exists(self.peaks_path(pid, split)):
             os.remove(self.peaks_path(pid, split))
         return p

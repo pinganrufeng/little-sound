@@ -115,8 +115,10 @@ export interface Project {
   stems: StemInfo[];
   /** "own": made from your own stem files, not split */
   kind?: "own";
-  /** your own stems moved in time: seconds, + = later */
+  /** stems moved in time (seconds, + = later), trimmed ([from, to]) or swapped (the file) */
   stem_shift?: Record<string, number>;
+  stem_trim?: Record<string, [number, number]>;
+  stem_swap?: Record<string, string>;
   /** which split is in use (none: the first), and every split kept for this song */
   split?: "first" | "clean";
   sets?: Partial<Record<"first" | "clean", { stems: StemInfo[] }>>;
@@ -377,6 +379,11 @@ export const api = {
   ownStemPath: (path: string) => req<OwnStemFile[]>("POST", "/api/own-stems/path", { path }),
   ownSong: (name: string, stems: { id: string; label: string; color: string | null }[]) => req<Project>("POST", "/api/own-stems/song", { name, stems }),
   shiftStem: (id: string, stem: string, seconds: number) => req<Project>("POST", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/shift`, { seconds }),
+  trimStem: (id: string, stem: string, part: [number, number] | []) => req<Project>("POST", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/trim`, { part }),
+  swapStem: (id: string, stem: string, file: string) => req<Project>("POST", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/swap`, { id: file }),
+  unswapStem: (id: string, stem: string) => req<Project>("DELETE", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/swap`),
+  saveNotes: (id: string, body: { what: string; kind: "midi" | "text"; label: string; text?: string; bpm?: number; semitones?: number }) =>
+    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/save-notes`, body),
   alignStem: (id: string, stem: string, ref?: string) =>
     req<{ shift: number; move: number; confidence: number }>("GET", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/align${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`),
   liveList: () => req<LiveSummary[]>("GET", "/api/live"),

@@ -81,6 +81,23 @@ class ShiftIn(BaseModel):
     seconds: float
 
 
+class TrimIn(BaseModel):
+    part: list[float]  # [from, to] in song seconds; [] for the whole stem
+
+
+class NotesFileIn(BaseModel):
+    what: str  # a stem, or "chords"
+    kind: str = "midi"  # midi | text (a chord chart written by the app)
+    label: str
+    text: str = ""
+    bpm: float | None = None  # the tempo you hear
+    semitones: float = 0.0
+
+
+class IdIn(BaseModel):
+    id: str
+
+
 class SplitIn(BaseModel):
     use: str  # first | clean
 
@@ -398,6 +415,17 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     def edit_heard(pid: str, what: str, body: HeardIn):
         return hearing.edit(pid, what, body.items)
 
+    @app.post("/api/projects/{pid}/save-notes", dependencies=[api])
+    def save_notes(pid: str, body: NotesFileIn):
+        """The notes of a stem or the chords as a MIDI file, or a chord chart as text."""
+        items = None
+        if body.kind == "midi":
+            h = hearing.get(pid, body.what)
+            if h["state"] != "done" or not h["items"]:
+                raise ValueError("There are no notes to save yet.")
+            items = h["items"]
+        return exporter.save_notes(lib, pid, body.what, body.kind, body.label, items, body.text, body.bpm, body.semitones)
+
     @app.get("/api/projects/{pid}/live/{stem}/{idx}", dependencies=[api])
     def get_live_block(pid: str, stem: str, idx: int):
         """One finished block of a stem, while the rest of the song is still splitting."""
@@ -511,7 +539,29 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
 
     @app.post("/api/projects/{pid}/stems/{stem}/shift", dependencies=[api])
     def shift_stem(pid: str, stem: str, body: ShiftIn):
-        return own_stems.shift(lib, pid, os.path.basename(stem), body.seconds)
+        return own_stems.change(lib, pid, os.path.basename(stem), shift=body.seconds)
+
+    @app.post("/api/projects/{pid}/stems/{stem}/trim", dependencies=[api])
+    def trim_stem(pid: str, stem: str, body: TrimIn):
+        if len(body.part) not in (0, 2):
+            raise ValueError("part must be [from, to]")
+        return own_stems.change(lib, pid, os.path.basename(stem), trim=body.part)
+
+    @app.post("/api/projects/{pid}/stems/{stem}/swap", dependencies=[api])
+    def swap_stem(pid: str, stem: str, body: IdIn):
+        """Your own recording in place of a stem (its file comes from /api/own-stems/…)."""
+        it = stem_files.get(body.id)
+        if not it:
+            raise KeyError(f"stem file {body.id}")
+        p = own_stems.change(lib, pid, os.path.basename(stem), swap=it["path"], swap_name=it["file"])
+        stem_files.pop(body.id, None)
+        if it["temp"] and os.path.exists(it["path"]):
+            os.remove(it["path"])
+        return p
+
+    @app.delete("/api/projects/{pid}/stems/{stem}/swap", dependencies=[api])
+    def unswap_stem(pid: str, stem: str):
+        return own_stems.change(lib, pid, os.path.basename(stem), swap="")
 
     @app.get("/api/projects/{pid}/stems/{stem}/align", dependencies=[api])
     def align_stem(pid: str, stem: str, ref: str | None = None):

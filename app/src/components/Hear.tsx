@@ -3,6 +3,7 @@ import { useApp } from "../App";
 import { api, type Chord, type Heard, type Note } from "../api";
 import { moveChord, noteName, usesFlats } from "../audio/names";
 import Confirm from "./Confirm";
+import SaveNotes from "./SaveNotes";
 
 /** Notes of a stem, or "chords": asks the engine to listen the first time, then keeps it. */
 function useHeard(pid: string, what: string, rev: unknown) {
@@ -80,6 +81,8 @@ interface Common {
   pos: number; // song seconds
   songKey: string | null | undefined;
   semitones: number; // the key change you hear
+  /** the tempo you hear, for the files you save */
+  bpm?: number | null;
   onSeek: (s: number) => void;
   onClose: () => void;
 }
@@ -89,7 +92,7 @@ interface Common {
 const AHEAD = 12; // seconds in the strip
 
 /** The chord now, the next one, and a strip that moves with the music. */
-export function ChordBar({ pid, rev, pos, songKey, semitones, onSeek, onClose, big }: Common & { big?: boolean }) {
+export function ChordBar({ pid, rev, pos, songKey, semitones, bpm, onSeek, onClose, big }: Common & { big?: boolean }) {
   const { t } = useApp();
   const { h, save, retry } = useHeard(pid, "chords", rev);
   const [editing, setEditing] = useState(false);
@@ -182,6 +185,7 @@ export function ChordBar({ pid, rev, pos, songKey, semitones, onSeek, onClose, b
               ↺
             </button>
           )}
+          {chords.length > 0 && <SaveNotes pid={pid} what="chords" chords={chords} songKey={songKey} semitones={semitones} bpm={bpm} />}
         </div>
       )}
       {ask && <Confirm message={ask.message} action={ask.action} onNo={() => setAsk(null)} onYes={() => (setAsk(null), ask.run())} />}
@@ -194,7 +198,7 @@ export function ChordBar({ pid, rev, pos, songKey, semitones, onSeek, onClose, b
 const GUTTER = 44; // px of piano keys on the left
 
 /** Piano roll of one stem: scrolls with the music, the sounding notes light up. */
-export function NotesPanel({ pid, stem, rev, pos, songKey, semitones, color, grid, onSeek, onClose }: Common & { stem: string; color: string; grid: { bpm: number; offset: number } | null }) {
+export function NotesPanel({ pid, stem, rev, pos, songKey, semitones, bpm, color, grid, onSeek, onClose }: Common & { stem: string; color: string; grid: { bpm: number; offset: number } | null }) {
   const { t } = useApp();
   const { h, save, retry } = useHeard(pid, stem, rev);
   const [seconds, setSeconds] = useState(8);
@@ -362,6 +366,7 @@ export function NotesPanel({ pid, stem, rev, pos, songKey, semitones, color, gri
             ↺
           </button>
         )}
+        {notes.length > 0 && <SaveNotes pid={pid} what={stem} semitones={semitones} songKey={songKey} bpm={bpm} />}
         <select aria-label={t.hearZoom} title={t.hearZoom} value={seconds} onChange={(e) => (setSeconds(+e.target.value), e.target.blur())}>
           {[2, 4, 8, 16].map((s) => (
             <option key={s} value={s}>

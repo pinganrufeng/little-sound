@@ -6,9 +6,12 @@
 
 <p align="center">English · <a href="README.zh.md">中文</a></p>
 
-Little Sound takes a finished song apart. Give it an audio file and it gives you back the vocals, the
-drums, the bass and the instrumental as separate tracks, called *stems*. You can mute the singer and
-play along, study one instrument, make samples, or carry the stems into your own project.
+Little Sound is a place to work with songs. You can open one up, hear what each instrument is doing,
+rearrange it, sample it, learn its notes and chords, and play it live with a whole set of others.
+
+It started as a splitter, and that is still the first step: give it an audio file and it gives you back
+the vocals, the drums, the bass and the instrumental as separate tracks, called *stems*. If you already
+have stems of your own, you can skip that and start from them.
 
 It runs on your own Windows PC. Your music is never uploaded and you don't need an account. After
 installing, it works without internet.

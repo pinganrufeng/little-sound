@@ -16,13 +16,16 @@ from .device import total_ram_bytes
 from .library import Library
 from .separators.base import CancelledError
 from .separators.clean_split import CleanModel
+from .separators.steps import NoSteps, Steps, read_note
 
 # First-run guesses, in seconds of work per second of audio. Replaced by real
 # measurements after the first split on this computer.
 DEFAULT_SPEED = {"mdx-onnx:cpu": 0.8, "mdx-onnx:gpu": 0.12, "htdemucs:cpu": 1.2, "htdemucs:gpu": 0.12}
 
 
-INTERRUPTED = "interrupted"  # the app was closed before the split finished (the app has the words for it)
+BUSY = ("queued", "decoding", "separating", "saving")
+# where each kind of split keeps its finished steps, inside the song's folder
+WORK = {"split": "split-work", "clean": "clean-work", "instruments": "instruments-work"}
 
 
 def default_models_dir() -> str:
@@ -86,7 +89,7 @@ class Job:
         self.name = name
         self.source = source
         self.duration = duration
-        self.state = "queued"  # queued, decoding, separating, saving, done, error, cancelled
+        self.state = "queued"  # queued, decoding, separating, saving, paused, done, error, cancelled
         self.progress = 0.0
         self.eta = None
         self.started = None
@@ -96,7 +99,11 @@ class Job:
         self.blocks_ready = 0
         self.backend = None
         self.cancel_event = threading.Event()
+        self.pause_event = threading.Event()  # stop, but keep the finished steps
         self._expected = None
+
+    def stopped(self) -> bool:
+        return self.cancel_event.is_set() or self.pause_event.is_set()
 
     def to_dict(self) -> dict:
         return {
@@ -115,14 +122,22 @@ class JobManager:
         self.q: "queue.Queue[Job]" = queue.Queue()
         self._separator = None
         self._sep_key = None
-        for pid in os.listdir(library.projects_dir):  # the app was closed during a cleaner split
-            if os.path.isdir(library.path(pid, "clean-work")):
-                self._clear_clean_work(pid)
-        for p in library.list():  # closed during a new song's split: say so, and let it be tried again
-            if p.get("status") == "processing":
-                p.update(status="error", error=INTERRUPTED)
-                library.save(p)
+        self._find_unfinished()
         threading.Thread(target=self._worker, daemon=True).start()
+
+    def _find_unfinished(self) -> None:
+        """Splits the app was closed on: listed as paused, to be continued or cancelled."""
+        for p in reversed(self.lib.list()):
+            pid = p["id"]
+            kinds = ["split"] if p.get("status") == "processing" else [k for k in ("clean", "instruments") if os.path.isdir(self._work(pid, k))]
+            for kind in kinds:
+                job = Job(pid, p["name"], self.lib.source_path(pid) or "" if kind == "split" else "", float(p["info"]["duration"]), kind, self.lib.split_of(p) if kind == "split" else "first")
+                job.state = "paused"
+                job.progress = float(read_note(self._work(pid, kind)).get("progress", 0))
+                self.jobs[job.id] = job
+
+    def _work(self, pid: str, kind: str) -> str:
+        return self.lib.path(pid, WORK[kind])
 
     def submit(self, project_id: str, name: str, source: str, duration: float, kind: str = "split", split: str = "first") -> Job:
         job = Job(project_id, name, source, duration, kind, split)
@@ -132,16 +147,52 @@ class JobManager:
 
     def cancel(self, job_id: str) -> Job:
         job = self.jobs[job_id]
+        if job.state not in BUSY and job.state != "paused":
+            return job
+        idle = job.state in ("queued", "paused")  # nothing is running for it
         job.cancel_event.set()
-        if job.state == "queued":
-            job.state = "cancelled"
-            if job.kind == "split":
-                self.lib.delete(job.project_id)
+        if idle:
+            self._cancelled(job)
         return job
 
+    def _cancelled(self, job: Job) -> None:
+        job.state = "cancelled"
+        if job.kind == "split":
+            self.lib.delete(job.project_id)
+        else:
+            self._clear_work(job)
+
+    def pause(self, job_id: str) -> Job:
+        """Stop for now. The finished steps stay, also when the app is closed."""
+        job = self.jobs[job_id]
+        if job.state in BUSY:
+            queued = job.state == "queued"
+            job.pause_event.set()
+            if queued:
+                job.state = "paused"
+        return job
+
+    def resume(self, job_id: str) -> Job:
+        job = self.jobs[job_id]
+        if job.state != "paused":
+            return job
+        if job.kind == "split":
+            self.check_split(job.split)
+        elif job.kind == "clean":
+            self.check_split("clean")
+        new = Job(job.project_id, job.name, job.source, job.duration, job.kind, job.split)  # a clean start; its steps are on disk
+        new.id, new.progress = job.id, job.progress
+        self.jobs[job.id] = new
+        self.q.put(new)
+        return new
+
     def running(self, project_id: str, kind: str) -> Job | None:
-        return next((j for j in self.jobs.values() if j.project_id == project_id and j.kind == kind
-                     and j.state in ("queued", "decoding", "separating", "saving")), None)
+        """This song's unfinished split of this kind; a paused one goes on."""
+        j = next((j for j in self.jobs.values() if j.project_id == project_id and j.kind == kind and j.state in BUSY + ("paused",)), None)
+        return self.resume(j.id) if j and j.state == "paused" else j
+
+    def busy(self, project_id: str, kind: str) -> bool:
+        return any(j.project_id == project_id and j.kind == kind and j.state in BUSY for j in self.jobs.values())
 
     def list(self) -> list[dict]:
         return [j.to_dict() for j in self.jobs.values()]
@@ -164,7 +215,7 @@ class JobManager:
     def _worker(self):
         while True:
             job = self.q.get()
-            if job.cancel_event.is_set():
+            if job.stopped():
                 continue
             try:
                 if job.kind == "instruments":
@@ -173,15 +224,19 @@ class JobManager:
                     self._run_clean(job)
                 else:
                     self._run(job)
+                self._clear_work(job)
             except CancelledError:
-                job.state = "cancelled"
-                if job.kind == "split":
-                    self.lib.delete(job.project_id)
+                if job.cancel_event.is_set():
+                    self._cancelled(job)
+                else:
+                    job.state = "paused"
+                    job.eta = None
             except Exception as e:  # report, keep the queue going
                 traceback.print_exc()
                 job.state = "error"
                 job.error = str(e)
                 if job.kind != "split":
+                    self._clear_work(job)
                     continue
                 try:
                     p = self.lib.get(job.project_id)
@@ -190,16 +245,37 @@ class JobManager:
                     self.lib.save(p)
                 except KeyError:
                     pass
-            finally:
-                if job.kind == "clean" or job.split == "clean":
-                    self._clear_clean_work(job.project_id)
 
-    def _clear_clean_work(self, pid: str) -> None:
+    def _clear_work(self, job: Job) -> None:
         import gc
         import shutil
 
         gc.collect()  # Windows can't delete a file that is still mapped
-        shutil.rmtree(self.lib.path(pid, "clean-work"), ignore_errors=True)
+        shutil.rmtree(self._work(job.project_id, job.kind), ignore_errors=True)
+
+    def _steps(self, job: Job, *made_from) -> Steps:
+        return Steps(self._work(job.project_id, job.kind), {"version": 1, "from": [str(x) for x in made_from]})
+
+    def _progress(self, job: Job, steps, expected: float):
+        """Keeps the bar and the time left. Steps read back from disk take no time, so they
+        don't count when working out the speed."""
+        start = {"t": time.time(), "f": 0.0}
+
+        def on_progress(frac: float):
+            job.progress = max(job.progress, 0.02 + 0.93 * frac)
+            steps.progress(job.progress)
+            now = time.time()
+            if not steps.fresh:
+                start.update(t=now, f=frac)
+            took, did, left = now - start["t"], frac - start["f"], 1 - frac
+            guess = expected * left
+            if did > 0.03:
+                w = min(did * 3, 1.0)  # trust the measurement more as work goes on
+                job.eta = w * took / did * left + (1 - w) * guess + 2
+            else:
+                job.eta = max(guess - (took if did <= 0 else 0), 1)
+
+        return on_progress
 
     def _run(self, job: Job):
         job.started = time.time()
@@ -211,22 +287,16 @@ class JobManager:
         job._expected = max(job.duration * speed, 5)
         job.eta = job._expected
         mix = audio_io.decode(job.source)
-        if job.cancel_event.is_set():
+        if job.stopped():
             raise CancelledError()
 
         job.state = "separating"
         t0 = time.time()
 
-        def on_progress(frac: float):
-            job.progress = 0.02 + 0.93 * frac
-            elapsed = time.time() - t0
-            if frac > 0.03:
-                measured = elapsed / frac * (1 - frac)
-                prior = job._expected * (1 - frac)
-                w = min(frac * 3, 1.0)  # trust the measurement more as work goes on
-                job.eta = w * measured + (1 - w) * prior + 2
-            else:
-                job.eta = max(job._expected - elapsed, 1)
+        steps = NoSteps()
+        if hasattr(sep, "steps"):
+            steps = sep.steps = self._steps(job, sep.name, sep.low_ram, mix.shape[1], os.path.getsize(job.source))
+        on_progress = self._progress(job, steps, job._expected)
 
         import shutil
 
@@ -244,7 +314,7 @@ class JobManager:
                 job.block_seconds = (s1 - s0) / audio_io.SR
             job.blocks_ready = idx + 1
 
-        stems = sep.separate(mix, on_progress=on_progress, is_cancelled=job.cancel_event.is_set, on_block=on_block)
+        stems = sep.separate(mix, on_progress=on_progress, is_cancelled=job.stopped, on_block=on_block)
         sep_time = time.time() - t0
         if getattr(sep, "fell_back_to_cpu", None):
             # remember: this computer's GPU can't run the models, use the CPU from now on
@@ -268,7 +338,7 @@ class JobManager:
             if g > 1.0:
                 gains[name] = g
             peaks[name] = analysis.peaks(audio, 6000)
-            if job.cancel_event.is_set():
+            if job.stopped():
                 raise CancelledError()
         project["stems"] = [{"id": s, "parent": None} for s in order]
         project["stem_gain"] = gains
@@ -280,7 +350,7 @@ class JobManager:
         self.lib._write_json(self.lib.path(job.project_id, "peaks.json"), peaks)
 
         # remember how fast this computer is, for honest estimates next time
-        if job.duration > 10:
+        if job.duration > 10 and not steps.reused:
             s = self.lib.settings()
             measured = sep_time / job.duration
             old = s.get("speed", {}).get(skey)
@@ -318,6 +388,8 @@ class JobManager:
             raise RuntimeError("The instrument model is not installed.")
         job.backend = splitter.name
         pid = job.project_id
+        if self.lib.split_of(self.lib.get(pid)) != "first":
+            raise ValueError("Switch this song back to the first split, then try again.")
         src = self.lib.stem_path(pid, "instrumental")
         audio, _ = sf.read(src, dtype="float32", always_2d=True)
         instr = audio.T.copy()
@@ -330,12 +402,9 @@ class JobManager:
         job.state = "separating"
         t0 = time.time()
 
-        def on_progress(frac: float):
-            job.progress = 0.02 + 0.93 * frac
-            el = time.time() - t0
-            job.eta = (el / frac * (1 - frac)) if frac > 0.05 else max(expected - el, 1)
-
-        parts = splitter.separate(instr, on_progress, job.cancel_event.is_set)
+        steps = self._steps(job, splitter.name, instr.shape[1], os.path.getsize(src))
+        on_progress = self._progress(job, steps, expected)
+        parts = splitter.separate(instr, on_progress, job.stopped, steps)
         took = time.time() - t0
         job.state = "saving"
         bits = int(s.get("stem_bits", 16))
@@ -357,7 +426,7 @@ class JobManager:
         p["stem_gain"] = gains
         self.lib.save(p)
         self.lib._write_json(peaks_path, peaks)
-        if job.duration > 10:
+        if job.duration > 10 and not steps.reused:
             sp = dict(self.lib.settings().get("speed", {}))
             sp[skey] = took / job.duration if skey not in sp else 0.5 * sp[skey] + 0.5 * took / job.duration
             self.lib.update_settings({"speed": sp})
@@ -392,7 +461,7 @@ class JobManager:
             raise ValueError("Split the song first.")
         if p.get("kind") == "own":
             raise ValueError("This song is made of your own stems.")
-        if "clean" in p.get("sets", {}):
+        if self.lib.split_of(p) == "clean" or "clean" in p.get("sets", {}):
             raise ValueError("This song already has the cleaner split.")
         if self.clean.status()["state"] != "ready":
             raise ValueError("Load the cleaner splitter's model in Settings first.")
@@ -424,19 +493,13 @@ class JobManager:
         mix = self._whole_song(pid)
         n = int(self.lib.get(pid).get("length_samples") or mix.shape[1])
         mix = mix[:, :n] if mix.shape[1] >= n else np.pad(mix, ((0, 0), (0, n - mix.shape[1])))
-        work = self.lib.path(pid, "clean-work")
-        shutil.rmtree(work, ignore_errors=True)  # leftovers if the app was closed half-way
+        steps = self._steps(job, CleanSplitter.name, n, os.path.getsize(self.clean.path))
+        work = steps.dir
+        shutil.rmtree(os.path.join(work, "stems"), ignore_errors=True)
         os.makedirs(os.path.join(work, "stems"))
         job.state = "separating"
         t0 = time.time()
-        expected = job.eta
-
-        def on_progress(frac: float):
-            job.progress = 0.02 + 0.93 * frac
-            el = time.time() - t0
-            job.eta = (el / frac * (1 - frac)) if frac > 0.05 else max(expected - el, 1)
-
-        parts = CleanSplitter(self.clean.path).separate(mix, work, on_progress, job.cancel_event.is_set)
+        parts = CleanSplitter(self.clean.path).separate(mix, steps, self._progress(job, steps, job.eta), job.stopped)
         took = time.time() - t0
         del mix
         job.state = "saving"
@@ -451,7 +514,7 @@ class JobManager:
                 gains[sid] = g
             peaks[sid] = analysis.peaks(audio, 6000)
             stems.append({"id": sid, "parent": "instrumental" if sid.startswith("instrumental-") else None})
-            if job.cancel_event.is_set():
+            if job.stopped():
                 raise CancelledError()
         self.lib.get(pid)  # deleted meanwhile: stop here
         dest = self.lib.stems_dir(pid, "clean")
@@ -464,7 +527,7 @@ class JobManager:
             self.lib.save(p)
         else:
             self.lib.add_split(pid, "clean", stems, gains)
-        if job.duration > 30:
+        if job.duration > 30 and not steps.reused:
             old = self.lib.settings().get("speed", {}).get("clean:cpu")
             now = took / job.duration
             self.lib.update_settings({"speed": {"clean:cpu": now if old is None else 0.5 * old + 0.5 * now}})

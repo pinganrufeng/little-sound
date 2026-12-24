@@ -93,7 +93,7 @@ export interface Job {
   split: "first" | "clean";
   project_id: string;
   name: string;
-  state: "queued" | "decoding" | "separating" | "saving" | "done" | "error" | "cancelled";
+  state: "queued" | "decoding" | "separating" | "saving" | "paused" | "done" | "error" | "cancelled";
   progress: number;
   eta: number | null;
   error: string | null;
@@ -335,6 +335,9 @@ export const api = {
   startJob: (import_id: string, name?: string, split: "first" | "clean" = "first") => req<Job>("POST", "/api/jobs", { import_id, name, split }),
   jobs: () => req<Job[]>("GET", "/api/jobs"),
   retry: (projectId: string) => req<Job>("POST", `/api/projects/${projectId}/retry`),
+  /** stop for now and keep what is finished, also when the app closes; then carry on */
+  pauseJob: (id: string) => req<Job>("POST", `/api/jobs/${id}/pause`),
+  resumeJob: (id: string) => req<Job>("POST", `/api/jobs/${id}/resume`),
   cancelJob: (id: string) => req<Job>("DELETE", `/api/jobs/${id}`),
   projects: (q = "") => req<Project[]>("GET", `/api/projects?q=${encodeURIComponent(q)}`),
   project: (id: string) => req<Project>("GET", `/api/projects/${id}`),

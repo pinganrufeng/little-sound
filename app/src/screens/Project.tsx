@@ -427,8 +427,14 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                 {job?.split === "clean" ? t.cleanWorking : t.listenWhile} · {job ? Math.round(job.progress * 100) : 0}%
                 {job?.split === "clean" && job.eta != null && ` · ${formatEta(job.eta, t, lang)}`}
                 {waiting && ` · ${t.waitingMore}`}
+                {job?.state === "paused" && ` · ${t.paused}`}
               </span>
               <div className="spacer" />
+              {job?.state === "paused" && (
+                <button className="primary" onClick={() => api.resumeJob(job.id).then(refreshJobs, (e: Error) => setErr(e.message))}>
+                  ▶ {t.continueSplit}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -649,7 +655,7 @@ function ErrorBox({ project, onRetried }: { project: Project; onRetried: () => v
   const [err, setErr] = useState<string | null>(null);
   return (
     <div className="row">
-      <span className="error-text">{err ?? (project.error === "interrupted" ? t.interrupted : project.error)}</span>
+      <span className="error-text">{err ?? project.error}</span>
       <div className="spacer" />
       <button className="primary" onClick={() => api.retry(project.id).then(onRetried, (e: Error) => setErr(e.message))}>
         ↻ {t.retry}

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import timestretch
+
 SR = 44100
 INPUT_EXTENSIONS = {
     ".mp3", ".wav", ".flac", ".aif", ".aiff", ".aac", ".m4a", ".ogg", ".oga", ".opus",
@@ -173,57 +175,94 @@ class ExportFormat:
         raise ValueError(f)
 
 
-def tempo_filters(ratio: float) -> list[str]:
-    """FFmpeg filters that change the speed by `ratio` (>1 faster) and keep the pitch."""
-    if abs(ratio - 1) < 1e-4:
-        return []
-    out = []
-    while ratio > 2.0:
-        out.append("atempo=2.0")
-        ratio /= 2.0
-    while ratio < 0.5:
-        out.append("atempo=0.5")
-        ratio /= 0.5
-    out.append(f"atempo={ratio:.6f}")
-    return out
+@dataclass
+class Together:
+    """The stems of the song a stem belongs to: they decide together where a tempo change cuts
+    and joins the sound, so all of them stay in time with each other."""
+
+    paths: list[str]
+    hits: bool = False  # drums: never moved away from the common places
+
+    def key(self) -> tuple:
+        return tuple((p, os.stat(p).st_mtime_ns, os.stat(p).st_size) for p in self.paths)
+
+    def mono(self) -> np.ndarray:
+        parts = [decode(p, mono=True)[0] for p in self.paths]
+        out = np.zeros(max(len(p) for p in parts), np.float32)
+        for p in parts:
+            out[: len(p)] += p
+        return out
 
 
-def speed_filters(ratio: float = 1.0, semitones: float = 0.0, sr: int = SR) -> list[str]:
-    """Tempo `ratio` (>1 faster) and pitch shift in semitones, each independent of the other.
+def _length(path: str) -> int:
+    import soundfile as sf
 
-    Pitch: play faster by p (asetrate), which raises pitch and tempo by p, then
-    take the tempo back by 1/p with atempo. Works with any FFmpeg build.
+    try:
+        return sf.info(path).frames
+    except sf.LibsndfileError:
+        return decode(path).shape[1]
+
+
+def _changed(src: str, ratio: float, semitones: float, together: Together | None, tmp: str) -> tuple[str, list[str]]:
+    """`src` at a new tempo and key: a file to read, and the filters it still needs.
+
+    Key: the sound is stretched (or squeezed) without changing its pitch, then played faster
+    (or slower) so that the length comes out right and only the pitch has moved.
     """
-    if abs(semitones) < 1e-3:
-        return tempo_filters(ratio)
-    rate = round(sr * 2 ** (semitones / 12))
-    p = rate / sr
-    return [f"asetrate={rate}", f"aresample={sr}"] + tempo_filters(ratio / p)
+    n = _length(src)
+    rate = round(SR * 2 ** (semitones / 12)) if abs(semitones) >= 1e-3 else SR
+    factor = ratio * SR / rate
+    if abs(factor - 1) > 1e-4:
+        import soundfile as sf
+
+        t = together or Together([src])
+        places = timestretch.places_for(t.key(), factor, t.mono)
+        y = timestretch.stretch(decode(src), factor, places, fine=not t.hits)
+        sf.write(tmp, y.T, SR, format="WAV", subtype="FLOAT")
+        src = tmp
+    filters = [f"asetrate={rate}", f"aresample={SR}"] if rate != SR else []
+    if filters:
+        filters += ["apad", f"atrim=end_sample={round(n / ratio)}"]  # every stem exactly as long as the others
+    return src, filters
 
 
-def stretch(src: str, dest: str, ratio: float, pcm16: bool = True, semitones: float = 0.0, gain: float = 1.0) -> None:
+def stretch(src: str, dest: str, ratio: float, pcm16: bool = True, semitones: float = 0.0, gain: float = 1.0, together: Together | None = None) -> None:
     """A tempo- and/or key-changed copy of a stem, for playback in the app.
     WAV or FLAC by the destination's extension (FLAC is 16-bit)."""
-    filters = ([f"volume={gain:.6f}"] if abs(gain - 1) > 1e-6 else []) + speed_filters(ratio, semitones)
     if dest.lower().endswith(".flac"):
         codec = ["-c:a", "flac", "-sample_fmt", "s16"]
     else:
         codec = ["-c:a", "pcm_s16le" if pcm16 else "pcm_f32le"]
-    args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", src, "-af", ",".join(filters or ["anull"])] + codec + [dest]
-    r = _run(args)
+    tmp = dest + ".tmp.wav"
+    try:
+        file, change = _changed(src, ratio, semitones, together, tmp)
+        filters = ([f"volume={gain:.6f}"] if abs(gain - 1) > 1e-6 else []) + change
+        r = _run([_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", file, "-af", ",".join(filters or ["anull"])] + codec + [dest])
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
     if r.returncode != 0:
         raise RuntimeError("Tempo change failed: " + r.stderr.decode(errors="ignore")[-300:])
 
 
 def export(src_float_wav: str, dest: str, fmt: ExportFormat, tempo_ratio: float = 1.0, semitones: float = 0.0, gain: float = 1.0,
-           part: tuple[float, float] | None = None) -> None:
+           part: tuple[float, float] | None = None, together: Together | None = None) -> None:
     """Convert a stored stem (32-bit float WAV or FLAC) to the chosen format, at a
     new tempo and key if asked.
 
     Same start as the source; the length changes with the tempo. `part`: only these seconds
     of the song (at its own tempo), cut to the sample so a loop of whole bars stays in time.
     """
-    filters = ([f"volume={gain:.6f}"] if abs(gain - 1) > 1e-6 else []) + speed_filters(tempo_ratio, semitones)
+    tmp = dest + ".tmp.wav"
+    try:
+        file, change = _changed(src_float_wav, tempo_ratio, semitones, together, tmp)
+        _export(file, dest, fmt, ([f"volume={gain:.6f}"] if abs(gain - 1) > 1e-6 else []) + change, tempo_ratio, part)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _export(file: str, dest: str, fmt: ExportFormat, filters: list[str], tempo_ratio: float, part: tuple[float, float] | None) -> None:
     if part:
         a, b = (round(x / tempo_ratio * SR) for x in part)
         # apad: the last bar keeps its full length when the song ends inside it
@@ -232,7 +271,7 @@ def export(src_float_wav: str, dest: str, fmt: ExportFormat, tempo_ratio: float 
         filters.append(f"aresample={fmt.sample_rate}:resampler=soxr:precision=28")
     if fmt.format in ("wav", "aiff", "flac") and fmt.bit_depth == 16:
         filters.append("aresample=dither_method=triangular_hp")
-    args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", src_float_wav]
+    args = [_tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-i", file]
     if filters:
         args += ["-af", ",".join(filters)]
     args += ["-ar", str(fmt.sample_rate), "-map_metadata", "-1"] + fmt.ffmpeg_args() + [dest]

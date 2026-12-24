@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import zipfile
 
-from . import audio_io, naming
+from . import audio_io, naming, timestretch
 from .audio_io import ExportFormat
 from .library import Library
 
@@ -106,7 +106,8 @@ def export(lib: Library, project_id: str, items: list[dict], mode: str, lang: st
         name = naming.stem_filename(project["name"], stem, out_bpm, out_key, fmt.ext, lang, label, part_name if part else "")
         name = naming.unique(lambda n: os.path.exists(os.path.join(work, n)), name)
         dest = os.path.join(work, name)
-        audio_io.export(lib.stem_path(project_id, stem), dest, fmt, ratio, semitones, float(gains.get(stem, 1.0)), part)
+        audio_io.export(lib.stem_path(project_id, stem), dest, fmt, ratio, semitones, float(gains.get(stem, 1.0)), part,
+                        together=lib.together(project_id, stem) if ratio != 1 or semitones else None)
         written.append(dest)
         on_progress(i + 1, len(items))
 
@@ -140,7 +141,7 @@ def for_drag(lib: Library, project_id: str, stems: list[str], lang: str = "en", 
     def key(stem: str) -> str:
         st = os.stat(lib.stem_path(project_id, stem))
         return json.dumps([stem, lib.split_of(project), st.st_size, st.st_mtime_ns, project["name"], project.get("bpm"), project.get("key"), bpm,
-                           semitones, fmt["format"], fmt.get("bit_depth"), fmt.get("sample_rate"), lang, dest_root], ensure_ascii=False)
+                           semitones, timestretch.VERSION, fmt["format"], fmt.get("bit_depth"), fmt.get("sample_rate"), lang, dest_root], ensure_ascii=False)
 
     def ready(stem: str) -> str | None:
         path, size, mtime = made.get(key(stem)) or (None, 0, 0)

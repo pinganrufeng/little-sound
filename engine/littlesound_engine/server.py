@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from . import __version__, analysis, audio_io, device, exporter, own_stems
+from . import __version__, analysis, audio_io, device, exporter, own_stems, timestretch
 from .hearing import Hearing
 from .jobs import JobManager, models_status
 from .library import Library
@@ -239,6 +239,14 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     def cancel_job(job_id: str):
         return jobs.cancel(job_id).to_dict()
 
+    @app.post("/api/jobs/{job_id}/pause", dependencies=[api])
+    def pause_job(job_id: str):
+        return jobs.pause(job_id).to_dict()
+
+    @app.post("/api/jobs/{job_id}/resume", dependencies=[api])
+    def resume_job(job_id: str):
+        return jobs.resume(job_id).to_dict()
+
     # ---- projects (history) ---------------------------------------------
     @app.get("/api/projects", dependencies=[api])
     def list_projects(q: str = ""):
@@ -290,7 +298,8 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         meta = os.path.join(folder, "tempo.json")
         with tempo_lock:
             try:
-                if json.load(open(meta)).get("stems") == stems:
+                kept = json.load(open(meta))
+                if kept.get("stems") == stems and kept.get("method") == timestretch.VERSION:
                     os.utime(folder)  # recently used
                     return {"bpm": body.bpm, "semitones": body.semitones, "ratio": ratio}
             except (OSError, ValueError):
@@ -308,12 +317,12 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             os.makedirs(folder)
 
             def one(st):
-                audio_io.stretch(lib.play_path(pid, st, split), os.path.join(folder, f"{st}.flac"), ratio, semitones=body.semitones)
+                audio_io.stretch(lib.play_path(pid, st, split), os.path.join(folder, f"{st}.flac"), ratio, semitones=body.semitones, together=lib.together(pid, st, split))
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(one, stems))
             with open(meta, "w") as f:
-                json.dump({"bpm": body.bpm, "semitones": body.semitones, "ratio": ratio, "stems": stems}, f)
+                json.dump({"bpm": body.bpm, "semitones": body.semitones, "ratio": ratio, "stems": stems, "method": timestretch.VERSION}, f)
         return {"bpm": body.bpm, "semitones": body.semitones, "ratio": ratio}
 
     @app.get("/api/projects/{pid}/grid", dependencies=[api])
@@ -520,7 +529,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
 
     @app.delete("/api/clean-model", dependencies=[api])
     def remove_clean_model():
-        if any(j.kind == "clean" and j.state in ("queued", "decoding", "separating", "saving") for j in jobs.jobs.values()):
+        if any("clean" in (j.kind, j.split) and j.state in ("queued", "decoding", "separating", "saving") for j in jobs.jobs.values()):
             raise ValueError("Wait for the current split to finish first.")
         jobs.clean.remove()
         return jobs.clean_status()
@@ -532,7 +541,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.post("/api/projects/{pid}/split", dependencies=[api])
     def use_split(pid: str, body: SplitIn):
         """Play, export and show the first or the cleaner split. Both stay on disk."""
-        if jobs.running(pid, "instruments"):
+        if jobs.busy(pid, "instruments"):
             raise ValueError("Wait for the current split to finish first.")
         return lib.use_split(pid, body.use)
 

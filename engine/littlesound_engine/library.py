@@ -13,6 +13,7 @@ Layout of the data folder:
                                     says which of the two is in use ("stems" and "stem_gain" are that
                                     one's); "sets" holds both lists.
     projects/<id>/arrange.json      the song page's sections, arrangements, tempo and levels
+    projects/<id>/*-work/           finished steps of a split that is running or paused
     projects/<id>/drag.json         files already made for dragging into another program
     projects/<id>/tempo/            a tempo/key-changed copy for playback (one at a time)
     Songs split before 1.3 have stems/<stem>.wav (32-bit float) and preview/<stem>.wav (16-bit);
@@ -222,6 +223,19 @@ class Library:
             os.remove(self.peaks_path(pid, split))
         return p
 
+    def together(self, pid: str, stem: str, split: str | None = None):
+        """For tempo and key changes: this stem as one of the stems that make up the song."""
+        from . import audio_io
+
+        p = self.get(pid)
+        split = split or self.split_of(p)
+        kids = {s["parent"] for s in p["stems"] if s.get("parent")}
+        me = next((s for s in p["stems"] if s["id"] == stem), {"id": stem})
+        name = f"{stem} {me.get('label') or ''}".lower()
+        # the smallest parts (guitar, piano…) instead of the instrumental they came from
+        paths = [self.play_path(pid, s["id"], split) for s in p["stems"] if s["id"] not in kids]
+        return audio_io.Together(paths, hits=any(w in name for w in ("drum", "kick", "snare", "hat", "perc", "cymbal", "鼓")))
+
     # ---- the song page's sections and arrangement ----------------------------
     def arrangement(self, pid: str) -> dict | None:
         self.get(pid)
@@ -329,6 +343,8 @@ class Library:
                 p = self.get(pid)
             except (KeyError, json.JSONDecodeError):
                 continue
+            if p.get("status") != "done":
+                continue  # its split still needs the original
             sp = self.source_path(pid)
             if sp:
                 os.remove(sp)

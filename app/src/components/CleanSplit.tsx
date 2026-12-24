@@ -57,6 +57,19 @@ export default function CleanSplit({ project, job, onStop }: { project: Project;
             {t.splitDelete.replace("{name}", name(other))}
           </button>
         </>
+      ) : job?.state === "paused" ? (
+        <>
+          <span>
+            {t.splitClean}: {t.paused} · <b>{Math.round(job.progress * 100)}%</b>
+          </span>
+          <button className="primary" onClick={() => api.resumeJob(job.id).then(refreshJobs, (e: Error) => setErr(e.message))}>
+            ▶ {t.continueSplit}
+          </button>
+          <div className="spacer" />
+          <button className="ghost" onClick={() => onStop(job.id)}>
+            ✕ {t.cancelSplit}
+          </button>
+        </>
       ) : busy && job ? (
         <>
           <span>
@@ -64,6 +77,9 @@ export default function CleanSplit({ project, job, onStop }: { project: Project;
             {job.state === "queued" ? ` · ${t.waiting}` : job.eta != null ? ` · ${formatEta(job.eta, t, lang)}` : ""}
           </span>
           <div className="spacer" />
+          <button title={t.pauseHelp} onClick={() => api.pauseJob(job.id).then(refreshJobs)}>
+            ⏸ {t.pauseSplit}
+          </button>
           <button className="ghost" title={t.cancelSplitHelp} onClick={() => onStop(job.id)}>
             ✕ {t.cancelSplit}
           </button>

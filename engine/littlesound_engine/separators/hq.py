@@ -27,6 +27,7 @@ import numpy as np
 from . import demucs_onnx as dm
 from .base import CancelledError, OnBlock, Separator, StemResult
 from .mdx_onnx import HQ_VOCALS, MdxOnnxSeparator, _Stft
+from .steps import NoSteps
 
 DEMUCS_STEMS = ["drums", "bass", "other"]
 
@@ -41,6 +42,7 @@ class HqSeparator(Separator):
         self.low_memory = low_memory
         self.low_ram = low_ram
         self.fell_back_to_cpu: str | None = None
+        self.steps = NoSteps()  # set by the caller to keep each finished step on disk
         self._vocals: MdxOnnxSeparator | None = None
         self._models: dict[str, dm.DemucsOnnx] = {}
 
@@ -97,14 +99,18 @@ class HqSeparator(Separator):
         return seg, stride, list(range(0, n, stride)), dm.segment_weight(seg)
 
     def _run_vocals(self, mix, vocals, v0, v1, vstft):
-        vocals[:, v0:v1] = self._vocal_model().run_stem(HQ_VOCALS, mix, v0, v1, vstft)
+        vocals[:, v0:v1] = self.steps.run(f"vocals-{v0}", lambda: self._vocal_model().run_stem(HQ_VOCALS, mix, v0, v1, vstft))
 
     def _demucs_segment(self, stem, mix, vocals, acc, off, end, weight):
         seg = dm.SEGMENT
         # the mix without vocals, with real audio around a short last piece
         lo = max(0, end - seg)
-        rest = mix[:, lo:end] - vocals[:, lo:end]
-        acc[:, off:end] += self._model(stem).segment(rest, off - lo, end - off) * weight[: end - off]
+
+        def work():
+            rest = mix[:, lo:end] - vocals[:, lo:end]
+            return self._model(stem).segment(rest, off - lo, end - off)
+
+        acc[:, off:end] += self.steps.run(f"{stem}-{off}", work) * weight[: end - off]
 
     @staticmethod
     def _part(vocals, acc, wsum, f0, f1):

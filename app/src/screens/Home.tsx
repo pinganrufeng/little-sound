@@ -197,7 +197,7 @@ export default function Home() {
             />
           ))}
           {visibleJobs.map((j) => (
-            <JobRow key={j.id} job={j} t={t} lang={lang} onOpen={() => go({ name: "project", id: j.project_id })} onCancel={() => api.cancelJob(j.id).then(refreshJobs)} onRetry={() => api.retry(j.project_id).then(refreshJobs).catch((e) => setErrors((er) => [...er, e.message]))} />
+            <JobRow key={j.id} job={j} t={t} lang={lang} onOpen={() => go({ name: "project", id: j.project_id })} onCancel={() => api.cancelJob(j.id).then(refreshJobs)} onPause={() => api.pauseJob(j.id).then(refreshJobs)} onResume={() => api.resumeJob(j.id).then(refreshJobs, (e: Error) => setErrors((er) => [...er, e.message]))} onRetry={() => api.retry(j.project_id).then(refreshJobs).catch((e) => setErrors((er) => [...er, e.message]))} />
           ))}
         </div>
       )}
@@ -260,10 +260,11 @@ function PendingRow({ item, t, onName, onStart, onRemove }: { item: ImportItem; 
   );
 }
 
-function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Strings; lang: "en" | "zh"; onOpen: () => void; onCancel: () => void; onRetry: () => void }) {
+function JobRow({ job, t, lang, onOpen, onCancel, onRetry, onPause, onResume }: { job: Job; t: Strings; lang: "en" | "zh"; onOpen: () => void; onCancel: () => void; onRetry: () => void; onPause: () => void; onResume: () => void }) {
   const active = ACTIVE.includes(job.state);
+  const paused = job.state === "paused";
   const [ask, setAsk] = useState(false);
-  const label = { queued: t.waiting, decoding: t.decoding, separating: t.separating, saving: t.saving, done: t.done, error: t.error, cancelled: t.cancelled }[job.state];
+  const label = { queued: t.waiting, decoding: t.decoding, separating: t.separating, saving: t.saving, paused: t.paused, done: t.done, error: t.error, cancelled: t.cancelled }[job.state];
   return (
     <div className="qitem card" style={{ gridTemplateColumns: "1fr auto" }}>
       <div>
@@ -271,10 +272,10 @@ function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Stri
           <b>{job.name}</b>
           {(job.kind !== "split" || job.split === "clean") && <span className="muted">· {job.kind === "instruments" ? t.splitInstrumental : t.splitClean}</span>}
           <span className={job.state === "error" ? "error-text" : "muted"}>· {label}</span>
-          {active && job.state !== "queued" && <span className="muted">· {Math.round(job.progress * 100)}%</span>}
+          {(paused || (active && job.state !== "queued")) && <span className="muted">· {Math.round(job.progress * 100)}%</span>}
           {active && job.eta != null && job.state !== "queued" && <span className="muted">· {formatEta(job.eta, t, lang)}</span>}
         </div>
-        {active && (
+        {(active || paused) && (
           <div className="progress">
             <div style={{ width: `${Math.max(2, job.progress * 100)}%` }} />
           </div>
@@ -288,8 +289,18 @@ function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Stri
             ▶ {t.listenNow}
           </button>
         )}
-        {active && <button onClick={() => setAsk(true)}>{t.cancel}</button>}
-        {ask && active && (
+        {paused && (
+          <button className="primary" onClick={onResume}>
+            ▶ {t.continueSplit}
+          </button>
+        )}
+        {active && (
+          <button title={t.pauseHelp} onClick={onPause}>
+            ⏸ {t.pauseSplit}
+          </button>
+        )}
+        {(active || paused) && <button onClick={() => setAsk(true)}>{t.cancel}</button>}
+        {ask && (active || paused) && (
           <Confirm
             message={job.kind === "split" ? t.confirmCancelSong.replace("{name}", job.name) : t.confirmCancelSplit}
             action={t.cancelSplit}

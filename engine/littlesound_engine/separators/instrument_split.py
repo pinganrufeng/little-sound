@@ -15,6 +15,7 @@ import numpy as np
 
 from . import demucs_onnx as dm
 from .base import CancelledError
+from .steps import NoSteps
 
 PARTS = ["guitar", "piano", "other"]
 
@@ -31,7 +32,7 @@ class InstrumentSplitter:
         return os.path.exists(os.path.join(demucs_dir, dm.SIX_FILE))
 
     def separate(self, instrumental: np.ndarray, on_progress: Callable[[float], None] = lambda f: None,
-                 is_cancelled: Callable[[], bool] = lambda: False) -> dict[str, np.ndarray]:
+                 is_cancelled: Callable[[], bool] = lambda: False, steps=NoSteps()) -> dict[str, np.ndarray]:
         model = dm.DemucsOnnx(self.path, self.device if self.device != "auto" else "cpu", low_memory=True)
         try:
             n = instrumental.shape[1]
@@ -48,7 +49,7 @@ class InstrumentSplitter:
                 end = min(n, off + seg)
                 lo = max(0, end - seg)  # real audio around a short last piece
                 piece = instrumental[:, lo:end]
-                acc[:, :, off:end] += model.segment_all(piece, off - lo, end - off) * weight[: end - off]
+                acc[:, :, off:end] += steps.run(f"part-{off}", lambda: model.segment_all(piece, off - lo, end - off)) * weight[: end - off]
                 wsum[off:end] += weight[: end - off]
                 on_progress((i + 1) / len(offsets))
             acc /= np.maximum(wsum, 1e-8)

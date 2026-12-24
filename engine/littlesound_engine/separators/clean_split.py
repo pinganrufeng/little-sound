@@ -19,6 +19,7 @@ from typing import Callable
 import numpy as np
 
 from .base import CancelledError
+from .steps import Steps
 
 FILE = "clean-splitter.onnx"
 N_FFT, HOP, FRAMES, BINS = 2048, 512, 1151, 1025
@@ -222,15 +223,15 @@ class CleanSplitter:
                 out[s, c] = (_overlap_add(f) / _NORM)[N_FFT // 2: N_FFT // 2 + BLOCK]
         return out
 
-    def separate(self, mix: np.ndarray, work_dir: str, on_progress: Callable[[float], None] = lambda f: None,
+    def separate(self, mix: np.ndarray, steps: Steps, on_progress: Callable[[float], None] = lambda f: None,
                  is_cancelled: Callable[[], bool] = lambda: False) -> dict[str, np.ndarray]:
-        """The six stems, as arrays kept in files in `work_dir` (six stems of a long song
-        don't fit in memory next to the model)."""
+        """The six stems, as arrays kept in a file next to the steps (six stems of a long song
+        don't fit in memory next to the model). Blocks that `steps` already has are not run again."""
         import onnxruntime as ort
 
         n = mix.shape[1]
-        acc = np.lib.format.open_memmap(os.path.join(work_dir, "stems.npy"), mode="w+", dtype=np.float32, shape=(len(NAMES), 2, n))
         starts = block_starts(n)
+        names = [f"block-{off}" for off in starts]
         opts = ort.RunOptions()
         done, began, each = 0, 0.0, 0.0  # blocks finished, start of this one, seconds per block
         finished = threading.Event()
@@ -243,34 +244,47 @@ class CleanSplitter:
                 elif each:
                     on_progress((done + min(0.95, (time.time() - began) / each)) / len(starts))
 
-        session = open_session(self.path)
-        if is_cancelled():
-            raise CancelledError()
-        began = time.time()
-        threading.Thread(target=watch, daemon=True).start()
-        try:
-            for i, off in enumerate(starts):
-                piece = mix[:, off: off + BLOCK]
-                size = piece.shape[1]
-                y = self._block(session, opts, np.pad(piece, ((0, 0), (0, BLOCK - size))))
+        done = sum(steps.has(x) for x in names)
+        if done:
+            on_progress(done / len(starts))
+        if done < len(starts):
+            session = open_session(self.path)
+            began = time.time()
+            threading.Thread(target=watch, daemon=True).start()
+            try:
+                for off, name in zip(starts, names):
+                    if is_cancelled():
+                        raise CancelledError()
+                    if steps.has(name):
+                        continue
+                    piece = mix[:, off: off + BLOCK]
+                    piece = np.pad(piece, ((0, 0), (0, BLOCK - piece.shape[1])))
+                    began = time.time()
+                    steps.run(name, lambda: self._block(session, opts, piece))
+                    each = time.time() - began
+                    done, began = done + 1, time.time()
+                    on_progress(done / len(starts))
+            except Exception:
                 if is_cancelled():
-                    raise CancelledError()
-                if i:  # cross-fade into the block before
-                    k = starts[i - 1] + BLOCK - off
-                    y[:, :, :k] *= np.linspace(0, 1, k, dtype=np.float32)
-                if i < len(starts) - 1:
-                    k = off + BLOCK - starts[i + 1]
-                    y[:, :, BLOCK - k:] *= np.linspace(1, 0, k, dtype=np.float32)
-                acc[:, :, off: off + size] += y[:, :, :size]
-                each = time.time() - began
-                done, began = i + 1, time.time()
-                on_progress(done / len(starts))
-        except Exception:
+                    raise CancelledError() from None
+                raise
+            finally:
+                finished.set()
+                del session
+                gc.collect()
+        # put the blocks together; each one's file goes as it is used, to save space
+        acc = np.lib.format.open_memmap(os.path.join(steps.dir, "stems.tmp"), mode="w+", dtype=np.float32, shape=(len(NAMES), 2, n))
+        for i, (off, name) in enumerate(zip(starts, names)):
             if is_cancelled():
-                raise CancelledError() from None
-            raise
-        finally:
-            finished.set()
-            del session
-            gc.collect()
+                raise CancelledError()
+            y = np.load(steps.path(name))
+            size = min(BLOCK, n - off)
+            if i:  # cross-fade into the block before
+                k = starts[i - 1] + BLOCK - off
+                y[:, :, :k] *= np.linspace(0, 1, k, dtype=np.float32)
+            if i < len(starts) - 1:
+                k = off + BLOCK - starts[i + 1]
+                y[:, :, BLOCK - k:] *= np.linspace(1, 0, k, dtype=np.float32)
+            acc[:, :, off: off + size] += y[:, :, :size]
+            os.remove(steps.path(name))
         return {name: acc[i] for i, name in enumerate(NAMES)}

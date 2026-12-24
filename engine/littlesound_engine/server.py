@@ -19,9 +19,10 @@ from pydantic import BaseModel
 
 from . import __version__, analysis, audio_io, compare, device, exporter, own_stems, samples, timestretch
 from .hearing import Hearing
-from .jobs import JobManager, models_status
+from .jobs import JobManager, default_models_dir, models_status
 from .library import Library
 from .live import LiveStore
+from .updates import Updates
 
 ALLOWED_ORIGINS = [
     "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
@@ -133,6 +134,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     lib = Library(data_dir)
     jobs = JobManager(lib)
     live = LiveStore(lib)
+    updates = Updates(lib.root, default_models_dir())
     imports: dict[str, dict] = {}
     stem_files: dict[str, dict] = {}  # your own stems, waiting to become a song
 
@@ -166,6 +168,23 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.exception_handler(ValueError)
     async def _bad(_: Request, e: ValueError):
         return JSONResponse({"detail": str(e)}, status_code=400)
+
+    # ---- updates of the app (only when asked) ----------------------------
+    @app.get("/api/update", dependencies=[api])
+    def update_state():
+        return updates.state
+
+    @app.post("/api/update/check", dependencies=[api])
+    def update_check():
+        return updates.check()
+
+    @app.post("/api/update/download", dependencies=[api])
+    def update_download():
+        return updates.download()
+
+    @app.post("/api/update/cancel", dependencies=[api])
+    def update_cancel():
+        return updates.cancel()
 
     # ---- status & settings ----------------------------------------------
     @app.get("/api/health", dependencies=[api])

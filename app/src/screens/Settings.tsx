@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useApp } from "../App";
-import { api, isTauri, pickFolder, pickModel, THEMES, type Settings } from "../api";
+import { api, installUpdate, isTauri, pickFolder, pickModel, THEMES, type Settings, type UpdateState } from "../api";
 import Confirm from "../components/Confirm";
 import { formatBytes } from "../i18n";
 import { FormatPicker } from "../components/ExportDialogs";
@@ -131,15 +131,7 @@ export default function SettingsView() {
             </div>
           </div>
           <CleanModelField />
-          <div className="field">
-            <span className="muted">{t.updateCheck}</span>
-            <label className="row">
-              <input type="checkbox" checked={false} disabled />
-              <span className="muted" style={{ fontSize: 12 }}>
-                {t.updateCheckNote}
-              </span>
-            </label>
-          </div>
+          <UpdateField />
         </section>
 
         <section className="card">
@@ -214,6 +206,103 @@ function CleanModelField() {
           onYes={() => {
             setAsking(false);
             run(api.removeCleanModel());
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** New versions of the app: looked for only when the button is pressed. */
+function UpdateField() {
+  const { t, lang } = useApp();
+  const [u, setU] = useState<UpdateState | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api.update().then(setU, () => {});
+  }, []);
+  const loading = u?.state === "downloading";
+  useEffect(() => {
+    if (!loading) return;
+    const id = window.setInterval(() => api.update().then(setU, () => {}), 500);
+    return () => window.clearInterval(id);
+  }, [loading]);
+  const run = (p: Promise<UpdateState>) => {
+    setErr(null);
+    return p.then(setU, (e: Error) => setErr(e.message));
+  };
+  const check = () => {
+    setLooking(true);
+    run(api.updateCheck()).finally(() => setLooking(false));
+  };
+  const notes = u?.notes?.[lang] ?? u?.notes?.en;
+  const pct = u?.size ? Math.floor((100 * (u.done ?? 0)) / u.size) : 0;
+  return (
+    <div className="field">
+      <span className="muted">{t.updateCheck}</span>
+      <div>
+        <div className="row">
+          <span style={{ flex: 1 }} aria-live="polite">
+            {looking
+              ? t.updateLooking
+              : u?.state === "latest"
+                ? `✓ ${t.updateLatest}`
+                : u?.state === "found"
+                  ? `${t.updateFound} ${u.version} (${formatBytes(u.size)})`
+                  : loading
+                    ? `${t.updateLoading} ${pct}% (${formatBytes(u.done)} / ${formatBytes(u.size)})`
+                    : u?.state === "ready"
+                      ? `✓ ${t.updateReady} ${u.version}`
+                      : ""}
+          </span>
+          {(!u || ["idle", "latest"].includes(u.state) || (u.state === "error" && u.error !== "damaged")) && (
+            <button disabled={looking} onClick={check}>
+              {t.updateNow}
+            </button>
+          )}
+          {(u?.state === "found" || (u?.state === "error" && u.error === "damaged")) && (
+            <button className="primary" onClick={() => run(api.updateDownload())}>
+              {t.updateGet}
+            </button>
+          )}
+          {loading && (
+            <button className="ghost" onClick={() => run(api.updateCancel())}>
+              {t.cancel}
+            </button>
+          )}
+          {u?.state === "ready" && (
+            <button className="primary" disabled={!isTauri} onClick={() => setAsking(true)}>
+              {t.updateInstall}
+            </button>
+          )}
+        </div>
+        {loading && (
+          <div className="progress" style={{ marginTop: 6 }}>
+            <div style={{ width: `${pct}%` }} />
+          </div>
+        )}
+        {(err || (u?.state === "error" && u.error)) && <div className="error-text">{err ?? t.updateErrors[u!.error!]}</div>}
+        {notes && u?.state !== "latest" && <div style={{ fontSize: 13, marginTop: 4, whiteSpace: "pre-line" }}>{notes}</div>}
+        {u?.state === "found" && u.small && (
+          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+            {t.updateSmall}
+          </div>
+        )}
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+          {t.updateCheckNote}
+        </div>
+      </div>
+      {asking && (
+        <Confirm
+          message={t.updateConfirm}
+          action={t.updateInstall}
+          safe
+          onNo={() => setAsking(false)}
+          onYes={() => {
+            setAsking(false);
+            installUpdate(u!.path!).catch((e) => setErr(String(e)));
           }}
         />
       )}

@@ -19,6 +19,24 @@ export async function restartEngine(): Promise<void> {
   await invoke("restart_engine");
 }
 
+/** Close the app, install the downloaded update and open the new version. */
+export async function installUpdate(path: string): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("install_update", { path });
+}
+
+export interface UpdateState {
+  state: "idle" | "latest" | "found" | "downloading" | "ready" | "error";
+  version?: string;
+  size?: number;
+  done?: number;
+  /** only the app; the models this PC has stay */
+  small?: boolean;
+  notes?: { en?: string; zh?: string };
+  path?: string;
+  error?: "none" | "page" | "offline" | "damaged" | "space" | null;
+}
+
 export async function connect(): Promise<void> {
   if (isTauri) {
     const { invoke } = await import("@tauri-apps/api/core");
@@ -366,6 +384,10 @@ export interface SongPart {
 export const api = {
   health: () => req<Health>("GET", "/api/health"),
   settings: () => req<Settings>("GET", "/api/settings"),
+  update: () => req<UpdateState>("GET", "/api/update"),
+  updateCheck: () => req<UpdateState>("POST", "/api/update/check"),
+  updateDownload: () => req<UpdateState>("POST", "/api/update/download"),
+  updateCancel: () => req<UpdateState>("POST", "/api/update/cancel"),
   saveSettings: (patch: Partial<Settings>) => req<Settings>("PUT", "/api/settings", patch),
   importFile: (file: File) => {
     const fd = new FormData();

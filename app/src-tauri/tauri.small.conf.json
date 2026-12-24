@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../../build/models/": null,
+      "../../build/ffmpeg/": null
+    }
+  }
+}

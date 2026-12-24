@@ -26,6 +26,8 @@ if (-not ((Test-Path build\models\demucs\htdemucs_ft_drums.onnx) -and (Test-Path
   if ($LASTEXITCODE -ne 0) { throw "Demucs export failed" }
 }
 
+& .venv\Scripts\python scripts\release_files.py pack
+
 Write-Host "3/5  FFmpeg (LGPL, shared DLLs: much smaller than two static .exe files)" -ForegroundColor Magenta
 if (-not (Test-Path build\ffmpeg\ffmpeg.exe)) {
   $zip = "$env:TEMP\ffmpeg-lgpl.zip"
@@ -52,6 +54,19 @@ Move-Item build\pyi\engine build\engine
 Write-Host "5/5  Desktop app and installer" -ForegroundColor Magenta
 Push-Location app
 npm ci
+# two installers: the full one, and a small update for PCs that already have the models
+$Out = "$Root\build\release"
+if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Nsis = "src-tauri\target\release\bundle\nsis"
 npx tauri build
+if ($LASTEXITCODE -ne 0) { throw "Building the installer failed" }
+$v = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
+Move-Item "$Nsis\*_${v}_*.exe" "$Out\LittleSound_${v}_setup.exe"
+npx tauri build --config src-tauri\tauri.small.conf.json
+if ($LASTEXITCODE -ne 0) { throw "Building the update failed" }
+Move-Item "$Nsis\*_${v}_*.exe" "$Out\LittleSound_${v}_update.exe"
 Pop-Location
-Write-Host "Done. Installer: app\src-tauri\target\release\bundle\nsis\" -ForegroundColor Green
+& .venv\Scripts\python scripts\release_files.py latest build\release
+if ($LASTEXITCODE -ne 0) { throw "latest.json failed" }
+Write-Host "Done. Installers: build\release\" -ForegroundColor Green

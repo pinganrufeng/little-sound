@@ -44,9 +44,10 @@
       "nsis": {
         "languages": ["English", "SimpChinese"],
         "displayLanguageSelector": true,
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh"
       },
-      "webviewInstallMode": { "type": "offlineInstaller" }
+      "webviewInstallMode": { "type": "embedBootstrapper" }
     }
   }
 }

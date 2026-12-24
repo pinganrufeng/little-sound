@@ -2,7 +2,8 @@
 //!
 //! Starts the bundled separation engine (a local process that only listens on
 //! 127.0.0.1), passes its port and per-launch token to the window, and stops it
-//! when the app closes. The app makes no network calls of its own.
+//! when the app closes. The only network use is the engine looking for an update of the
+//! app, when the user asks for it.
 
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
@@ -144,13 +145,32 @@ fn stop_engine(app: &tauri::AppHandle) {
     }
 }
 
+/// Run an installer the engine downloaded and checked, then close: it replaces the files and
+/// opens the new version.
+#[tauri::command]
+fn install_update(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    let named = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("LittleSound_") && n.ends_with(".exe"));
+    let ours = path.parent().and_then(|p| p.file_name()).is_some_and(|d| d == "updates");
+    if !named || !ours || !path.is_file() {
+        return Err("The update file is missing.".into());
+    }
+    stop_engine(&app); // its files are about to be replaced
+    // /P: only a progress bar, /UPDATE: keep shortcuts and settings, /R: open the app after
+    if let Err(e) = Command::new(&path).args(["/P", "/UPDATE", "/R"]).spawn() {
+        start_engine(&app);
+        return Err(format!("Could not start the installer: {e}"));
+    }
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init()) // stems dragged out of the window, into a DAW
         .manage(Engine::default())
-        .invoke_handler(tauri::generate_handler![engine_info, restart_engine])
+        .invoke_handler(tauri::generate_handler![engine_info, restart_engine, install_update])
         .setup(|app| {
             start_engine(app.handle());
             Ok(())

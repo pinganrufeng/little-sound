@@ -6,17 +6,20 @@
 
 <p align="center">English · <a href="README.zh.md">中文</a></p>
 
-Little Sound is a place to work with songs. You can open one up, hear what each instrument is doing,
-rearrange it, sample it, learn its notes and chords, and play it live with a whole set of others.
+Little Sound is for playing songs live when you don't have the whole band. Put your songs in a set, mute
+the part you play or sing yourself, and let the rest of the song play with you.
 
-It started as a splitter, and that is still the first step: give it an audio file and it gives you back
-the vocals, the drums, the bass and the instrumental as separate tracks, called *stems*. If you already
-have stems of your own, you can skip that and start from them.
+The idea came from a real problem with playing live. Every song needs its own tempo and key, a singer may want
+one more chorus, and your hands are busy playing. So each song keeps its own settings, a loop can go on
+until you say so, and the next song is lined up while the current one is still playing.
+
+To get there, the app first takes each song apart into vocals, drums, bass and more. That makes it just
+as useful at home, for learning a song, rearranging it or sampling it.
 
 It runs on your own Windows PC. Your music is never uploaded and you don't need an account. After
 installing, it works without internet.
 
-![A song with its drums split into kick, snare, hats and toms](docs/pictures/song.jpg)
+![The stage view: the song playing now, its chords, and the set on the right](docs/pictures/live.jpg)
 
 ## Get started
 
@@ -24,12 +27,20 @@ installing, it works without internet.
    You need about 2 GB free on C:. If Windows shows a blue warning, click **More info**, then **Run anyway**. The app isn't signed yet.
 2. Open 小音 and drop a song on the Home page.
 3. Choose **Quick**, **Normal** or **Cleaner**, then start. With Quick and Normal you can listen while it is still working.
-4. Solo, mute and mix the stems. When you like what you hear, press **Download**.
+4. Solo, mute and mix the parts, called *stems*. When you like what you hear, press **Download**.
+5. To play live, open **Project mode**, make a set and add your songs. Set each one up in **Design**, and switch to **Live** on stage.
 
 Splitting is heavy work, so a laptop without a graphics card needs patience. You can pause, close the
 app, and continue later.
 
 ## What you can do with it
+
+**Play it live**
+- Put up to 50 songs in a set, each with its own tempo, key, loops and mix
+- Mute the instrument you play, and see the chords in large letters
+- Repeat a part until you are ready to go on, then land on the next bar in time
+- Control it from the keyboard, a foot pedal or a MIDI keyboard
+- Send the click and guide tracks only to the band's earphones
 
 **Take a song apart**
 - Split most audio files, and the sound of MP4, MOV and MKV videos, one at a time or as a list
@@ -50,19 +61,14 @@ app, and continue later.
 - Drag stems straight into your DAW
 - Save notes as MIDI, chords as a text chart, and drum hits as a sample kit
 
-**Play it live**
-- Put up to 50 songs in a set, each with its own tempo, key, loops and mix
-- Control it from the keyboard, a foot pedal or a MIDI keyboard
-- Send the click and guide tracks only to the band's earphones
-
-![Project mode, with a set of songs on the right and the sections of one song in colour](docs/pictures/project-mode.jpg)
+![A song with its drums split into kick, snare, hats and toms](docs/pictures/song.jpg)
 
 ## Good to know
 
 - No splitter is perfect. A little of one instrument can still be heard in another, most often between guitar, piano and strings.
 - Notes and chords are the app's best guess. Check them before you play from them, above all in fast parts.
 - **Cleaner** gives better guitar and piano, but it needs a model file you find and load yourself, and 8 GB of memory. The file has no published licence, so it is not part of the app.
-- Dragging into a DAW, pedals and earphone outputs have been tested with simulated devices, not with real gear yet.
+- Dragging into a DAW, pedals and earphone outputs have been tested with simulated devices, not with real gear yet. Rehearse with your own setup before a show.
 
 ## Read more
 

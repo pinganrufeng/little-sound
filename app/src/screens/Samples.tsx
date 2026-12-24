@@ -13,9 +13,9 @@ const KIT = "littlesound.kit.";
 const LAST = "littlesound.samples";
 
 /** Sample workspace: find single hits and loops in a song's stems, listen, and save a kit. */
-export default function SamplesView() {
-  const { t, go } = useApp();
-  const songs = useSongs();
+export default function SamplesView({ active }: { active: boolean }) {
+  const { t, back } = useApp();
+  const songs = useSongs(active);
   const [pid, setPid] = useState(() => localStorage.getItem(LAST) ?? "");
   const [stem, setStem] = useState("");
   const [bars, setBars] = useState(0); // 0: single hits
@@ -51,6 +51,9 @@ export default function SamplesView() {
       ctx.current = null;
     };
   }, [stop]);
+  useEffect(() => {
+    if (!active) stop(); // the page stays open while you are elsewhere, but quiet
+  }, [active, stop]);
   const play = async (s: Sample) => {
     if (!project) return;
     const again = on === keyOf(s) && s.type === "loop";
@@ -101,7 +104,7 @@ export default function SamplesView() {
     return () => {
       gone = true;
     };
-  }, [project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project?.id, project?.rev, stems.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const changeKit = (next: Picked[]) => {
     setKit(next);
     setSaved(null);
@@ -121,7 +124,7 @@ export default function SamplesView() {
     return () => {
       gone = true;
     };
-  }, [project?.id, stem, bars, grid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project?.id, project?.rev, stem, bars, grid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!songs) return <div className="page muted">{t.reading}</div>;
   const kinds = { kick: t["drums-kick"], snare: t["drums-snare"], hat: t.kitHat, tom: t.kitTom } as Record<string, string>;
@@ -148,7 +151,7 @@ export default function SamplesView() {
 
   return (
     <div className="page samples">
-      <button className="ghost" onClick={() => go({ name: "home" })}>
+      <button className="ghost" onClick={back}>
         ← {t.back}
       </button>
       <h1>{t.wsSample}</h1>

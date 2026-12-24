@@ -6,7 +6,7 @@ import { DownloadAllDialog } from "../components/ExportDialogs";
 import { formatBytes, formatTime } from "../i18n";
 import Confirm from "../components/Confirm";
 
-export default function History() {
+export default function History({ active }: { active: boolean }) {
   const { t, lang, go, refreshJobs, forgetProject } = useApp();
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Project[]>([]);
@@ -22,9 +22,10 @@ export default function History() {
     api.storage().then(setStorage);
   };
   useEffect(() => {
+    if (!active) return;
     const id = setTimeout(load, 150);
     return () => clearTimeout(id);
-  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const date = (s: number) =>
     new Date(s * 1000).toLocaleString(lang === "zh" ? "zh-CN" : undefined, { dateStyle: "medium", timeStyle: "short" });

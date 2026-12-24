@@ -63,9 +63,9 @@ function remarks(a: Measured, b: Measured, part: string, names: (id: string) => 
 }
 
 /** Reference workspace: your song next to another one, level-matched, as a whole and stem by stem. */
-export default function ReferenceView() {
-  const { t, go } = useApp();
-  const songs = useSongs();
+export default function ReferenceView({ active }: { active: boolean }) {
+  const { t, back } = useApp();
+  const songs = useSongs(active);
   const [ids, setIds] = useState({ a: localStorage.getItem(MINE) ?? "", b: localStorage.getItem(THEIRS) ?? "" });
   const [data, setData] = useState<{ a?: Measured; b?: Measured }>({});
   const [part, setPart] = useState("mix");
@@ -98,7 +98,7 @@ export default function ReferenceView() {
     return () => {
       gone = true;
     };
-  }, [A?.id, B?.id]);
+  }, [A?.id, B?.id, A?.rev, B?.rev]);
   const shared = ready ? ["mix", ...Object.keys(data.a!.parts).filter((id) => id !== "mix" && data.b!.parts[id])] : ["mix"];
   const now = shared.includes(part) ? part : "mix";
 
@@ -144,7 +144,7 @@ export default function ReferenceView() {
     const g = levels();
     for (const s of ["a", "b"] as const) r.gains[s].gain.setTargetAtTime(s === side ? g[s] : 0, c.currentTime, 0.008);
   }, [side, levels, playing]);
-  useEffect(() => stop(), [A?.id, B?.id, now, stop]);
+  useEffect(() => stop(), [A?.id, B?.id, A?.rev, B?.rev, now, active, stop]);
   useEffect(() => {
     kept.current = null; // two whole songs are a lot of memory: only keep the ones on screen
     let gone = false;
@@ -158,7 +158,7 @@ export default function ReferenceView() {
     return () => {
       gone = true;
     };
-  }, [ready ? `${A.id}|${B.id}|${now}` : ""]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready ? `${A.id}|${B.id}|${A.rev}|${B.rev}|${now}` : ""]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async (at = from) => {
     if (!ready) return;
@@ -169,7 +169,7 @@ export default function ReferenceView() {
     setErr(null);
     setLoading(true);
     try {
-      const key = `${A.id}|${B.id}|${now}`;
+      const key = `${A.id}|${B.id}|${A.rev}|${B.rev}|${now}`;
       if (kept.current?.key !== key) {
         kept.current = null;
         const get = async (p: Project) => {
@@ -221,6 +221,7 @@ export default function ReferenceView() {
   const keys = useRef({ toggle: () => {}, swap: () => {} });
   keys.current = { toggle: () => (playing || loading ? stop() : void start()), swap: () => setSide((s) => (s === "a" ? "b" : "a")) };
   useEffect(() => {
+    if (!active) return;
     const down = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -232,7 +233,7 @@ export default function ReferenceView() {
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, []);
+  }, [active]);
 
   if (!songs) return <div className="page muted">{t.reading}</div>;
   const names = (id: string) => (id === "mix" ? t.refMix : stemLabel(A?.stems.some((s) => s.id === id && s.label) ? A : B, id, t));
@@ -257,7 +258,7 @@ export default function ReferenceView() {
 
   return (
     <div className="page reference">
-      <button className="ghost" onClick={() => go({ name: "home" })}>
+      <button className="ghost" onClick={back}>
         ← {t.back}
       </button>
       <h1>{t.wsReference}</h1>

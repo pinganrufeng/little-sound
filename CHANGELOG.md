@@ -17,6 +17,7 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 
 | Version | Date | In short |
 |---|---|---|
+| [3.0.1](#301--2026-12-24-every-page-waits-for-you) | 2026-12-24 | Settings open over your page, a ← button, and every page keeps its place |
 | [3.0.0](#300--2026-12-24-sixteen-things-at-once) | 2026-12-24 | Faster splits, drums and vocals split further, arranging on the song page, updates inside the app |
 | [2.1.0](#210--2026-12-23-the-cleaner-split-as-an-add-on) | 2026-12-23 | A cleaner guitar and piano split, as an add-on |
 | [2.0.0](#200--2026-12-23-it-shows-what-it-hears) | 2026-12-23 | Click an instrument and see the notes it plays, with the song's chords |
@@ -44,6 +45,35 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 | [1.0.0](#100--2026-12-18-first-version) | 2026-12-18 | The first version: four stems, a mixer and downloads |
 
 Ideas that are not built yet are under [Still to come](#still-to-come), at the end.
+
+---
+
+## 3.0.1 · 2026-12-24: every page waits for you
+
+**Why:** 顾平安, on the first evening with 3.0.0: "the setting page is not supposed to make the former
+page I was on disappear". And: "if I am working on samples and I click settings, there is no way for me
+to go back… and not only settings, others are like that too."
+
+**What we found:** only the song page and Project mode stayed open in the background. Home, Sample,
+Reference and History were thrown away as soon as you left them, with their choices and searches.
+Sample and Reference have no tab either, so the only way back was through Home.
+
+**What changed**
+- Settings open in a panel over the page you are on. ✕, Esc or a click beside it closes it. The music
+  plays on, and keys pressed inside the panel don't reach the page underneath.
+- A ← button at the top goes back to the page you came from, also with Alt+← or the mouse's back
+  button. The Back button on the Sample, Reference and song pages does the same now, instead of
+  always going to Home.
+- Every page stays open once you have opened it, and keeps its choices and how far down you were. The
+  lists of songs are still read again each time, so new and deleted songs show up.
+- Sample and Reference go quiet when you leave them, as before.
+- The text about the app in the installer: made for playing live, not only a splitter.
+
+**How it was checked**
+- In the real screens: 22 checks for Settings, ← and Alt+←, on Sample, Reference, History, the song page
+  and Project mode, with the page compared before and after.
+- The older tests for pause, arrangement, pedal, notes and chords, saving bars, Sample and Reference again: all passed.
+- **Not tried yet:** the mouse's back button in the real Windows window.
 
 ---
 

@@ -10,7 +10,7 @@ const SPLITTER_KEY = "littlesound.splitter";
 type Splitter = "quick" | "first" | "clean";
 const ACTIVE = ["queued", "decoding", "separating", "saving"];
 
-export default function Home() {
+export default function Home({ active }: { active: boolean }) {
   const { t, lang, jobs, refreshJobs, go, pending, setPending, health } = useApp();
   const [hover, setHover] = useState(false);
   const [reading, setReading] = useState<string[]>([]);
@@ -49,10 +49,15 @@ export default function Home() {
   };
 
   useEffect(() => {
+    if (!active) return;
     let off = () => {};
-    onNativeDrop((paths) => (ownDrop.current ? ownDrop.current(paths) : addFiles(paths)), (on) => !ownDrop.current && setHover(on)).then((u) => (off = u));
-    return () => off();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    let gone = false;
+    onNativeDrop((paths) => (ownDrop.current ? ownDrop.current(paths) : addFiles(paths)), (on) => !ownDrop.current && setHover(on)).then((u) => (gone ? u() : (off = u)));
+    return () => {
+      gone = true;
+      off();
+    };
+  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async (item: ImportItem) => {
     try {

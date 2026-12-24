@@ -20,7 +20,7 @@ const METRO_KEY = "littlesound.metronome";
 const CHORDS_KEY = "littlesound.chords";
 
 export default function ProjectView({ id, active = true }: { id: string; active?: boolean }) {
-  const { t, lang, go, jobs, setNowPlaying, player, health, refreshJobs } = useApp();
+  const { t, lang, back, jobs, setNowPlaying, player, health, refreshJobs } = useApp();
   const [project, setProject] = useState<Project | null>(null);
   const [peaks, setPeaks] = useState<Record<string, number[]>>({});
   const [loaded, setLoaded] = useState(false);
@@ -384,7 +384,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
         />
       )}
       <div className="row">
-        <button className="ghost" onClick={() => go({ name: "home" })}>
+        <button className="ghost" onClick={back}>
           ← {t.back}
         </button>
         <div className="spacer" />

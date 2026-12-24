@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ReferenceView from "./screens/Reference";
 import SamplesView from "./screens/Samples";
 import { api, connect, restartEngine, type Health, type ImportItem, type Job, type Settings } from "./api";
@@ -21,6 +21,7 @@ interface Ctx {
   health: Health | null;
   refreshHealth: () => void;
   go: (r: Route) => void;
+  back: () => void;
   jobs: Job[];
   refreshJobs: () => void;
   pending: ImportItem[];
@@ -59,7 +60,11 @@ export default function App() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [pending, setPending] = useState<ImportItem[]>([]);
   const [openId, setOpenId] = useState<string | null>(null); // the song page stays alive (hidden) so playback continues
-  const [liveOpened, setLiveOpened] = useState(false); // Project mode too, once opened
+  const [opened, setOpened] = useState<string[]>(["home"]); // so does every other page, once opened
+  const [trail, setTrail] = useState<Route[]>([]); // the pages before this one, for Back
+  const [settingsOpen, setSettingsOpen] = useState(false); // Settings lie over the page you are on, which stays as it is
+  const content = useRef<HTMLDivElement>(null);
+  const scrolled = useRef<Record<string, number>>({}); // how far down each page was
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
   const player = useRef<PlayerControls | null>(null);
   const remembered = useRef<Lang | null>(localStorage.getItem(LANG_KEY) as Lang | null);
@@ -127,18 +132,59 @@ export default function App() {
     return () => clearInterval(id);
   }, [ready, refreshJobs, jobs.map((j) => j.state).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = useCallback((r: Route) => {
+  const show = useCallback((r: Route) => {
+    if (r.name === "settings") return setSettingsOpen(true);
+    setSettingsOpen(false);
     if (r.name === "project") setOpenId(r.id);
-    if (r.name === "live") setLiveOpened(true);
+    else setOpened((o) => (o.includes(r.name) ? o : [...o, r.name]));
     setRoute(r);
   }, []);
+  const go = useCallback(
+    (r: Route) => {
+      const same = r.name === route.name && (r.name !== "project" || r.id === (route as { id?: string }).id);
+      if (r.name !== "settings" && !same) setTrail((x) => [...x.slice(-49), route]);
+      show(r);
+    },
+    [route, show],
+  );
+  // Back: first out of Settings, then to the page you came from
+  const back = useCallback(() => {
+    if (settingsOpen) return setSettingsOpen(false);
+    show(trail[trail.length - 1] ?? { name: "home" });
+    setTrail((x) => x.slice(0, -1));
+  }, [settingsOpen, trail, show]);
+  useEffect(() => {
+    if (splash) return;
+    const free = () => !document.querySelector(".backdrop") && (settingsOpen || trail.length > 0);
+    const key = (e: KeyboardEvent) => e.altKey && e.key === "ArrowLeft" && (e.preventDefault(), free() && back());
+    const mouse = (e: MouseEvent) => e.button === 3 && (e.preventDefault(), free() && back()); // the mouse's own back button
+    window.addEventListener("keydown", key);
+    window.addEventListener("mouseup", mouse);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("mouseup", mouse);
+    };
+  }, [back, splash, settingsOpen, trail.length]);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const page = route.name === "project" ? `project ${route.id}` : route.name;
+  useLayoutEffect(() => {
+    // every page comes back where you left it
+    const el = content.current;
+    if (!el) return;
+    el.scrollTop = scrolled.current[page] ?? 0;
+    const keep = () => (scrolled.current[page] = el.scrollTop);
+    el.addEventListener("scroll", keep);
+    return () => el.removeEventListener("scroll", keep);
+  }, [page, ready, splash]);
   const forgetProject = useCallback((id: string) => {
     setOpenId((cur) => (cur === id ? null : cur));
+    setTrail((x) => x.filter((r) => r.name !== "project" || r.id !== id));
   }, []);
 
   const t = strings[lang];
-  const ctx: Ctx = { lang, t, setLang, settings, updateSettings, health, refreshHealth, go, jobs, refreshJobs, pending, setPending, nowPlaying, setNowPlaying, player, forgetProject };
+  const ctx: Ctx = { lang, t, setLang, settings, updateSettings, health, refreshHealth, go, back, jobs, refreshJobs, pending, setPending, nowPlaying, setNowPlaying, player, forgetProject };
   const onProject = route.name === "project";
+  const kept = (name: Route["name"], page: ReactNode) => opened.includes(name) && <div style={{ display: route.name === name ? undefined : "none" }}>{page}</div>;
 
   if (splash) {
     return (
@@ -155,44 +201,80 @@ export default function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <div className="shell">
-        <TopBar route={route} />
-        <div className="content">
-          {failed ? (
-            <div className="page card" style={{ padding: 24 }}>
-              <h2>{t.engineMissing}</h2>
-              <pre className="muted" style={{ whiteSpace: "pre-wrap", fontSize: 12, maxHeight: 260, overflow: "auto" }}>{failed}</pre>
-              <button
-                className="primary"
-                onClick={async () => {
-                  setFailed(null);
-                  await restartEngine().catch(() => {});
-                  start();
-                }}
-              >
-                ↻ {t.retry}
-              </button>
-            </div>
-          ) : !ready ? (
-            <div className="page muted">{t.engineStarting}</div>
-          ) : (
-            <>
-              {route.name === "home" ? <Home /> : route.name === "history" ? <History /> : route.name === "settings" ? <SettingsView /> : route.name === "samples" ? <SamplesView /> : route.name === "reference" ? <ReferenceView /> : null}
-              {liveOpened && (
-                <div style={{ display: route.name === "live" ? undefined : "none" }}>
-                  <LiveView active={route.name === "live"} />
-                </div>
-              )}
-              {openId && (
-                <div style={{ display: onProject ? undefined : "none" }}>
-                  <ProjectView key={openId} id={openId} active={onProject} />
-                </div>
-              )}
-            </>
-          )}
+        <TopBar route={route} settingsOpen={settingsOpen} closeSettings={closeSettings} canBack={settingsOpen || trail.length > 0} />
+        <div className="main">
+          <div className="content" ref={content}>
+            {failed ? (
+              <div className="page card" style={{ padding: 24 }}>
+                <h2>{t.engineMissing}</h2>
+                <pre className="muted" style={{ whiteSpace: "pre-wrap", fontSize: 12, maxHeight: 260, overflow: "auto" }}>{failed}</pre>
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    setFailed(null);
+                    await restartEngine().catch(() => {});
+                    start();
+                  }}
+                >
+                  ↻ {t.retry}
+                </button>
+              </div>
+            ) : !ready ? (
+              <div className="page muted">{t.engineStarting}</div>
+            ) : (
+              <>
+                {kept("home", <Home active={route.name === "home"} />)}
+                {kept("samples", <SamplesView active={route.name === "samples"} />)}
+                {kept("reference", <ReferenceView active={route.name === "reference"} />)}
+                {kept("live", <LiveView active={route.name === "live"} />)}
+                {kept("history", <History active={route.name === "history"} />)}
+                {openId && (
+                  <div style={{ display: onProject ? undefined : "none" }}>
+                    <ProjectView key={openId} id={openId} active={onProject} />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          {ready && !failed && settingsOpen && <SettingsPanel onClose={closeSettings} />}
         </div>
         {ready && nowPlaying && !onProject && <MiniPlayer />}
       </div>
     </AppCtx.Provider>
+  );
+}
+
+/** Settings in a panel over the page. The page stays open underneath and keeps playing. */
+function SettingsPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useApp();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector(".backdrop")) return; // a question on top closes first
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <div className="settings-over" onClick={onClose}>
+      <div
+        ref={panel}
+        className="settings-panel"
+        role="dialog"
+        aria-label={t.settingsTitle}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key !== "Escape" && e.nativeEvent.stopPropagation()} // keys pressed here are not for the page underneath
+      >
+        <button className="icon settings-close" onClick={onClose} aria-label={t.close} title={t.close}>
+          ✕
+        </button>
+        <SettingsView />
+      </div>
+    </div>
   );
 }
 
@@ -233,8 +315,8 @@ function MiniPlayer() {
   );
 }
 
-function TopBar({ route }: { route: Route }) {
-  const { t, lang, setLang, go } = useApp();
+function TopBar({ route, settingsOpen, closeSettings, canBack }: { route: Route; settingsOpen: boolean; closeSettings: () => void; canBack: boolean }) {
+  const { t, lang, setLang, go, back } = useApp();
   return (
     <div className="topbar">
       <div className="brand" onClick={() => go({ name: "home" })} style={{ cursor: "pointer" }}>
@@ -244,11 +326,17 @@ function TopBar({ route }: { route: Route }) {
         </span>
       </div>
       <div className="nav row" style={{ marginLeft: 18, gap: 4 }}>
-        {(["home", "live", "history", "settings"] as const).map((n) => (
+        <button className="icon" disabled={!canBack} onClick={back} aria-label={t.back} title={t.backHelp}>
+          ←
+        </button>
+        {(["home", "live", "history"] as const).map((n) => (
           <button key={n} className={route.name === n ? "active" : ""} onClick={() => go({ name: n })}>
-            {n === "home" ? t.navHome : n === "live" ? t.navLive : n === "history" ? t.navHistory : t.navSettings}
+            {n === "home" ? t.navHome : n === "live" ? t.navLive : t.navHistory}
           </button>
         ))}
+        <button className={settingsOpen ? "active" : ""} aria-expanded={settingsOpen} onClick={() => (settingsOpen ? closeSettings() : go({ name: "settings" }))}>
+          {t.navSettings}
+        </button>
       </div>
       <div className="spacer" />
       <div className="lang-toggle" role="group" aria-label="Language">

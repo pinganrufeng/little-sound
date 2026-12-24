@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import { api, type Project } from "../api";
 
-/** The finished songs, to pick one from. */
-export function useSongs(): Project[] | null {
+/** The finished songs, to pick one from. Read again each time the page is shown. */
+export function useSongs(active: boolean): Project[] | null {
   const [songs, setSongs] = useState<Project[] | null>(null);
   useEffect(() => {
+    if (!active) return;
     let gone = false;
     api.projects().then((all) => !gone && setSongs(all.filter((p) => p.status === "done")), () => !gone && setSongs([]));
     return () => {
       gone = true;
     };
-  }, []);
+  }, [active]);
   return songs;
 }
 

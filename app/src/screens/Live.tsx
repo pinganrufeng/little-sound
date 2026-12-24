@@ -481,6 +481,11 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
     if (instJob?.state !== "done" || !song) return;
     api.project(song.pid).then((p) => setProjects((x) => ({ ...x, [p.id]: p })));
   }, [instJob?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the drums or vocals were split further on the song page: the same here
+  const moreDone = song ? jobs.filter((j) => j.project_id === song.pid && (j.kind === "drums" || j.kind === "vocals") && j.state === "done").map((j) => j.id).join() : "";
+  useEffect(() => {
+    if (moreDone && song) api.project(song.pid).then((p) => setProjects((x) => ({ ...x, [p.id]: p })));
+  }, [moreDone]); // eslint-disable-line react-hooks/exhaustive-deps
   // the song page switched to the other split: show its stems and waveforms here too
   useEffect(() => {
     const on = (e: Event) => {
@@ -1524,7 +1529,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
                     className="split-inst"
                     disabled={instBusy}
                     title={t.splitInstrumentalHelp}
-                    onClick={() => api.splitInstrumental(song.pid).then(refreshJobs).catch((e) => setErr((e as Error).message))}
+                    onClick={() => api.splitFurther(song.pid, "instruments").then(refreshJobs).catch((e) => setErr((e as Error).message))}
                   >
                     {instBusy ? `${t.splittingInstrumental} ${Math.round((instJob?.progress ?? 0) * 100)}%` : `⑂ ${t.splitInstrumental}`}
                   </button>

@@ -28,6 +28,12 @@
   --c-instrumental-guitar: #ff9f7a;
   --c-instrumental-piano: #e8e4ff;
   --c-instrumental-other: #9be86b;
+  --c-drums-kick: #ff8f5a;
+  --c-drums-snare: #ffd86b;
+  --c-drums-cymbals: #fff0a8;
+  --c-drums-toms: #d99a5b;
+  --c-vocals-lead: #ff7ac8;
+  --c-vocals-backing: #c9a0ff;
   --font: "Inter", "Noto Sans SC", system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -893,6 +899,8 @@ button.danger:hover:not(:disabled) {
 }
 [data-theme="light"] {
   --c-instrumental-piano: #8a7bd8;
+  --c-drums-cymbals: #c9a21c;
+  --c-drums-snare: #d9a520;
 }
 
 /* ---------- Project mode ---------- */

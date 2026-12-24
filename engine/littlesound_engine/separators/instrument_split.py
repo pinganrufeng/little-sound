@@ -22,14 +22,15 @@ PARTS = ["guitar", "piano", "other"]
 
 class InstrumentSplitter:
     name = "htdemucs_6s"
+    parts = PARTS
 
-    def __init__(self, demucs_dir: str, device: str = "cpu"):
-        self.path = os.path.join(demucs_dir, dm.SIX_FILE)
+    def __init__(self, models_dir: str, device: str = "cpu"):
+        self.path = os.path.join(models_dir, "demucs", dm.SIX_FILE)
         self.device = device
 
     @staticmethod
-    def available(demucs_dir: str) -> bool:
-        return os.path.exists(os.path.join(demucs_dir, dm.SIX_FILE))
+    def available(models_dir: str) -> bool:
+        return os.path.exists(os.path.join(models_dir, "demucs", dm.SIX_FILE))
 
     def separate(self, instrumental: np.ndarray, on_progress: Callable[[float], None] = lambda f: None,
                  is_cancelled: Callable[[], bool] = lambda: False, steps=NoSteps()) -> dict[str, np.ndarray]:

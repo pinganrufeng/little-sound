@@ -11,6 +11,11 @@ Published scores (UVR / Demucs benchmarks, SDR, higher is cleaner):
 drums 7.0 -> 10.0 dB, bass 10.4 -> 12.0 dB, vocals 9.6 -> 10.2 dB, against the
 fast chain (KUIELab MDX-Net).
 
+The quick split (quick=True) is the same chain with plain htdemucs, one model for all
+three stems of step 2 instead of one each: about twice as fast. Measured against true
+parts (synthetic song): drums 19.1 dB instead of 21.5, bass 16.7 instead of 18.5, the
+rest 17.6 instead of 18.2.
+
 Normal mode keeps every model loaded and hands out finished blocks from the
 start (on_block), so playback can begin while the rest is still being split.
 Low-RAM mode (for 4 GB PCs) runs one model at a time over the whole song and
@@ -36,19 +41,23 @@ class HqSeparator(Separator):
     name = "hq"
     stems = ["vocals", "drums", "bass", "instrumental"]
 
-    def __init__(self, mdx_dir: str, demucs_dir: str, device: str = "auto", low_memory: bool = True, low_ram: bool = False):
+    def __init__(self, mdx_dir: str, demucs_dir: str, device: str = "auto", low_memory: bool = True, low_ram: bool = False, quick: bool = False):
         self.mdx_dir, self.demucs_dir = mdx_dir, demucs_dir
         self.device = device
         self.low_memory = low_memory
         self.low_ram = low_ram
+        # which stems each model gives; the quick model gives all three at once
+        self.groups = [DEMUCS_STEMS] if quick else [[s] for s in DEMUCS_STEMS]
+        if quick:
+            self.name = "quick"
         self.fell_back_to_cpu: str | None = None
         self.steps = NoSteps()  # set by the caller to keep each finished step on disk
         self._vocals: MdxOnnxSeparator | None = None
         self._models: dict[str, dm.DemucsOnnx] = {}
 
     @classmethod
-    def available(cls, mdx_dir: str, demucs_dir: str) -> bool:
-        return os.path.exists(os.path.join(mdx_dir, HQ_VOCALS.filename)) and dm.available(demucs_dir)
+    def available(cls, mdx_dir: str, demucs_dir: str, quick: bool = False) -> bool:
+        return os.path.exists(os.path.join(mdx_dir, HQ_VOCALS.filename)) and dm.available(demucs_dir, quick)
 
     def block_samples(self) -> int:
         return int(dm.SEGMENT * 0.75)  # Demucs' stride: each segment finishes one block
@@ -58,10 +67,11 @@ class HqSeparator(Separator):
             self._vocals = MdxOnnxSeparator(self.mdx_dir, device=self.device, specs=[HQ_VOCALS], low_memory=self.low_memory)
         return self._vocals
 
-    def _model(self, stem: str) -> dm.DemucsOnnx:
-        if stem not in self._models:
-            self._models[stem] = dm.DemucsOnnx(os.path.join(self.demucs_dir, dm.FILES[stem]), self.device, self.low_memory)
-        return self._models[stem]
+    def _model(self, group: list[str]) -> dm.DemucsOnnx:
+        file = dm.FILES[group[0]] if len(group) == 1 else dm.QUICK_FILE
+        if file not in self._models:
+            self._models[file] = dm.DemucsOnnx(os.path.join(self.demucs_dir, file), self.device, self.low_memory)
+        return self._models[file]
 
     def _free(self):
         self._vocals = None
@@ -101,16 +111,17 @@ class HqSeparator(Separator):
     def _run_vocals(self, mix, vocals, v0, v1, vstft):
         vocals[:, v0:v1] = self.steps.run(f"vocals-{v0}", lambda: self._vocal_model().run_stem(HQ_VOCALS, mix, v0, v1, vstft))
 
-    def _demucs_segment(self, stem, mix, vocals, acc, off, end, weight):
+    def _demucs_segment(self, group, mix, vocals, acc, off, end, weight):
         seg = dm.SEGMENT
         # the mix without vocals, with real audio around a short last piece
         lo = max(0, end - seg)
 
         def work():
             rest = mix[:, lo:end] - vocals[:, lo:end]
-            return self._model(stem).segment(rest, off - lo, end - off)
+            return self._model(group).segment_all(rest, off - lo, end - off)
 
-        acc[:, off:end] += self.steps.run(f"{stem}-{off}", work) * weight[: end - off]
+        for stem, y in zip(group, self.steps.run(f"{'-'.join(group)}-{off}", work)):
+            acc[stem][:, off:end] += y * weight[: end - off]
 
     @staticmethod
     def _part(vocals, acc, wsum, f0, f1):
@@ -138,7 +149,7 @@ class HqSeparator(Separator):
         wsum = np.zeros(n, dtype=np.float32)
         vdone = 0  # vocals are final up to here
         # rough cost of each step, for the progress bar
-        vcost, dcost = 1.0, 1.3 * len(DEMUCS_STEMS) * vblock / stride
+        vcost, dcost = 1.0, 1.3 * len(self.groups) * vblock / stride
         total = -(-n // vblock) * vcost + len(offsets) * dcost
         spent = 0.0
 
@@ -152,10 +163,10 @@ class HqSeparator(Separator):
                 vdone = v1
                 spent += vcost
                 on_progress(min(0.999, spent / total))
-            for stem in DEMUCS_STEMS:
+            for group in self.groups:
                 if is_cancelled():
                     raise CancelledError()
-                self._demucs_segment(stem, mix, vocals, acc[stem], off, end, weight)
+                self._demucs_segment(group, mix, vocals, acc, off, end, weight)
             wsum[off:end] += weight[: end - off]
             spent += dcost
             on_progress(min(0.999, spent / total))
@@ -178,7 +189,7 @@ class HqSeparator(Separator):
         vstft = _Stft(HQ_VOCALS.n_fft, HQ_VOCALS.hop, HQ_VOCALS.dim_f, HQ_VOCALS.dim_t)
         vblocks = list(range(0, n, vblock))
         dcost = 1.3 * vblock / stride
-        total = len(vblocks) + len(DEMUCS_STEMS) * len(offsets) * dcost
+        total = len(vblocks) + len(self.groups) * len(offsets) * dcost
         spent = 0.0
 
         vocals = np.zeros((2, n), dtype=np.float32)
@@ -195,13 +206,13 @@ class HqSeparator(Separator):
         for off in offsets:
             end = min(n, off + seg)
             wsum[off:end] += weight[: end - off]
-        for i, stem in enumerate(DEMUCS_STEMS):
-            last = i == len(DEMUCS_STEMS) - 1
+        for i, group in enumerate(self.groups):
+            last = i == len(self.groups) - 1
             for k, off in enumerate(offsets):
                 if is_cancelled():
                     raise CancelledError()
                 end = min(n, off + seg)
-                self._demucs_segment(stem, mix, vocals, acc[stem], off, end, weight)
+                self._demucs_segment(group, mix, vocals, acc, off, end, weight)
                 spent += dcost
                 on_progress(min(0.999, spent / total))
                 if last:  # the earlier stems are complete, so this block is final

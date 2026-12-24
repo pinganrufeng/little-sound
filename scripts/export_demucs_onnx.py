@@ -4,6 +4,7 @@
 
 DIR holds the htdemucs_ft weights (f7e0c4bc-ba3fe64a.th for drums,
 d12395a8-e57c48e6.th for bass, 92cfc3b6-ef3bcb9c.th for other) and the
+htdemucs weights (955717e8-8726e21a.th, all three at once for the quick split) and the
 htdemucs_6s weights (5c90dfd2-34c22ccb.th, used for its guitar and piano
 outputs: "split the instrumental"), fetched by fetch_models.py --hq. Needs torch,
 demucs and onnx; the app itself needs none of them. The STFT and its inverse
@@ -24,6 +25,8 @@ MODELS = {
     "htdemucs_ft_drums": ("f7e0c4bc-ba3fe64a.th", ["drums"]),
     "htdemucs_ft_bass": ("d12395a8-e57c48e6.th", ["bass"]),
     "htdemucs_ft_other": ("92cfc3b6-ef3bcb9c.th", ["other"]),
+    # the quick split: one model for all three instead of one each
+    "htdemucs_quick": ("955717e8-8726e21a.th", ["drums", "bass", "other"]),
     # one pass gives both; the app takes "the rest" as instrumental - guitar - piano
     "htdemucs_6s_gp": ("5c90dfd2-34c22ccb.th", ["guitar", "piano"]),
 }
@@ -155,6 +158,34 @@ def load(weights_dir: str, filename: str, random: bool, six: bool = False):
     return load_model(pkg).eval()
 
 
+def halve(model) -> tuple[int, int]:
+    """Meta published these weights as 16-bit floats, so storing them that way loses nothing
+    and halves the file. Each is turned back into a 32-bit one as the model loads. Only
+    numbers that come back exactly the same are touched. Returns (stored as 16-bit, all) bytes."""
+    import numpy as np
+    from onnx import TensorProto, helper, numpy_helper
+
+    small = total = 0
+    casts = []
+    for t in model.graph.initializer:
+        if t.data_type != TensorProto.FLOAT:
+            continue
+        x = numpy_helper.to_array(t)
+        total += x.nbytes
+        with np.errstate(over="ignore"):
+            half = x.astype(np.float16)
+        if x.nbytes < 1024 or not np.array_equal(half.astype(np.float32), x):
+            continue
+        name = t.name
+        t.CopyFrom(numpy_helper.from_array(half, name + "_half"))
+        casts.append(helper.make_node("Cast", [name + "_half"], [name], to=TensorProto.FLOAT))
+        small += x.nbytes
+    nodes = casts + list(model.graph.node)
+    del model.graph.node[:]
+    model.graph.node.extend(nodes)
+    return small, total
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", default=None)
@@ -190,6 +221,8 @@ def main():
         import onnx
 
         model = onnx.load(dest)
+        small, total = halve(model)
+        print(f"  stored as 16-bit: {small / 1e6:.0f} of {total / 1e6:.0f} MB")
         data = os.path.basename(dest) + ".data"
         if os.path.exists(os.path.join(a.out, data)):
             os.remove(os.path.join(a.out, data))

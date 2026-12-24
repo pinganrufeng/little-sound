@@ -7,6 +7,7 @@ import OwnStemsDialog from "../components/OwnStemsDialog";
 import { formatEta, formatTime, roughTime, type Strings } from "../i18n";
 
 const SPLITTER_KEY = "littlesound.splitter";
+type Splitter = "quick" | "first" | "clean";
 const ACTIVE = ["queued", "decoding", "separating", "saving"];
 
 export default function Home() {
@@ -20,11 +21,12 @@ export default function Home() {
 
   // straight to the cleaner split: only when its model is loaded
   const clean = health?.models.clean;
-  const [wantClean, setWantClean] = useState(() => localStorage.getItem(SPLITTER_KEY) === "clean");
-  const useClean = wantClean && clean?.state === "ready";
-  const pickSplitter = (c: boolean) => {
-    localStorage.setItem(SPLITTER_KEY, c ? "clean" : "first");
-    setWantClean(c);
+  const [splitter, setSplitter] = useState<Splitter>(() => (localStorage.getItem(SPLITTER_KEY) as Splitter) ?? "first");
+  const splitters = (["quick", "first", "clean"] as const).filter((s) => s === "first" || (s === "quick" ? health?.models.quick : clean?.state === "ready"));
+  const using = splitters.includes(splitter) ? splitter : "first";
+  const pickSplitter = (s: Splitter) => {
+    localStorage.setItem(SPLITTER_KEY, s);
+    setSplitter(s);
   };
 
   const addFiles = async (files: (File | string)[]) => {
@@ -54,7 +56,7 @@ export default function Home() {
 
   const start = async (item: ImportItem) => {
     try {
-      await api.startJob(item.id, item.name, useClean ? "clean" : "first");
+      await api.startJob(item.id, item.name, using);
     } catch (e) {
       return setErrors((er) => [...er, `${item.name}: ${(e as Error).message}`]);
     }
@@ -162,18 +164,19 @@ export default function Home() {
               </button>
             )}
           </div>
-          {clean?.state === "ready" && pending.length > 0 && (
+          {splitters.length > 1 && pending.length > 0 && (
             <div className="row splitter-pick">
               <span className="muted">{t.splitWith}</span>
               <div className="seg" role="group" aria-label={t.splitWith}>
-                <button className={useClean ? "" : "on"} aria-pressed={!useClean} onClick={() => pickSplitter(false)}>
-                  {t.splitterNormal}
-                </button>
-                <button className={useClean ? "on" : ""} aria-pressed={useClean} onClick={() => pickSplitter(true)}>
-                  ✨ {t.splitterClean}
-                </button>
+                {splitters.map((s) => (
+                  <button key={s} className={using === s ? "on" : ""} aria-pressed={using === s} onClick={() => pickSplitter(s)}>
+                    {{ quick: `⚡ ${t.splitterQuick}`, first: t.splitterNormal, clean: `✨ ${t.splitterClean}` }[s]}
+                  </button>
+                ))}
               </div>
-              <span className="muted small">{useClean ? t.splitterCleanHelp.replace("{time}", roughTime(clean.speed * pending.reduce((n, p) => n + p.info.duration, 0), lang)) : t.splitterNormalHelp}</span>
+              <span className="muted small">
+                {using === "clean" ? t.splitterCleanHelp.replace("{time}", roughTime(clean!.speed * pending.reduce((n, p) => n + p.info.duration, 0), lang)) : using === "quick" ? t.splitterQuickHelp : t.splitterNormalHelp}
+              </span>
             </div>
           )}
           {reading.map((n) => (
@@ -270,7 +273,9 @@ function JobRow({ job, t, lang, onOpen, onCancel, onRetry, onPause, onResume }: 
       <div>
         <div className="row">
           <b>{job.name}</b>
-          {(job.kind !== "split" || job.split === "clean") && <span className="muted">· {job.kind === "instruments" ? t.splitInstrumental : t.splitClean}</span>}
+          {(job.kind !== "split" || job.split !== "first") && (
+            <span className="muted">· {{ instruments: t.splitInstrumental, drums: t.splitDrums, vocals: t.splitVocals, clean: t.splitClean, split: job.split === "quick" ? t.splitterQuick : t.splitClean }[job.kind]}</span>
+          )}
           <span className={job.state === "error" ? "error-text" : "muted"}>· {label}</span>
           {(paused || (active && job.state !== "queued")) && <span className="muted">· {Math.round(job.progress * 100)}%</span>}
           {active && job.eta != null && job.state !== "queued" && <span className="muted">· {formatEta(job.eta, t, lang)}</span>}

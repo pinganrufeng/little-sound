@@ -27,6 +27,8 @@ SEGMENT = 343980  # 7.8 s, the length the models were trained on
 NFFT = 4096
 HOP = 1024
 FILES = {"drums": "htdemucs_ft_drums.onnx", "bass": "htdemucs_ft_bass.onnx", "other": "htdemucs_ft_other.onnx"}
+# plain htdemucs with all three in one file: a third of the work, a little less clean
+QUICK_FILE = "htdemucs_quick.onnx"
 # htdemucs_6s, guitar and piano outputs in one file ("split the instrumental")
 SIX_FILE = "htdemucs_6s_gp.onnx"
 SIX_STEMS = ["guitar", "piano"]
@@ -134,5 +136,5 @@ def segment_weight(n: int) -> np.ndarray:
     return w / w.max()
 
 
-def available(model_dir: str) -> bool:
-    return all(os.path.exists(os.path.join(model_dir, f)) for f in FILES.values())
+def available(model_dir: str, quick: bool = False) -> bool:
+    return all(os.path.exists(os.path.join(model_dir, f)) for f in ([QUICK_FILE] if quick else FILES.values()))

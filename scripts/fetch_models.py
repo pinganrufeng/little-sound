@@ -26,7 +26,14 @@ DEMUCS = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/"
 # htdemucs_ft: one fine-tuned model per stem; we use drums, bass and other. Demucs names
 # each file after the start of its SHA-256.
 HTDEMUCS_FT = {"f7e0c4bc-ba3fe64a.th": "ba3fe64a", "d12395a8-e57c48e6.th": "e57c48e6", "92cfc3b6-ef3bcb9c.th": "ef3bcb9c"}
-HTDEMUCS = {"955717e8-8726d21a.th": "8726d21a", "htdemucs.yaml": None}
+# the quick split: plain htdemucs, one model for drums, bass and the rest
+HTDEMUCS_QUICK = {"955717e8-8726e21a.th": "8726e21a"}
+# lead and backing vocals (UVR's karaoke model, from the same place as Kim Vocal 2)
+KARAOKE = {"UVR_MDXNET_KARA_2.onnx": "bf32e15105a09c0f7dddd2b67346146334d6f3ecb399ed7638eba2ab07cbf5f4"}
+# drums into kick, snare, cymbals and toms (DrumSep, MIT), as an ONNX file with 10 s pieces
+DRUMSEP_URL = "https://huggingface.co/b33zy/drumsep-v2-onnx/resolve/main/drumsep_v2_w10_f16w.onnx"
+DRUMSEP = {"drumsep_v2.onnx": "b05779ea756870f3fe359c63ac501dd12caf3b24d66237b1404bb4dd5b32839a"}
+HTDEMUCS = {"955717e8-8726e21a.th": "8726e21a", "htdemucs.yaml": None}
 # htdemucs_6s: its guitar and piano outputs split the instrumental further
 HTDEMUCS_6S = {"5c90dfd2-34c22ccb.th": "34c22ccb"}
 
@@ -65,15 +72,18 @@ def main():
     for name, digest in MDX.items():
         fetch(UVR + name, os.path.join(mdx_dir, name), expect=digest)
     if a.hq:
-        for name, digest in HQ_VOCALS.items():
+        for name, digest in {**HQ_VOCALS, **KARAOKE}.items():
             fetch(UVR + name, os.path.join(mdx_dir, name), expect=digest)
+        os.makedirs(os.path.join(a.out, "demucs"), exist_ok=True)
+        for name, digest in DRUMSEP.items():
+            fetch(DRUMSEP_URL, os.path.join(a.out, "demucs", name), expect=digest)
         os.makedirs(a.weights, exist_ok=True)
-        for name, prefix in {**HTDEMUCS_FT, **HTDEMUCS_6S}.items():
+        for name, prefix in {**HTDEMUCS_FT, **HTDEMUCS_QUICK, **HTDEMUCS_6S}.items():
             fetch(DEMUCS + name, os.path.join(a.weights, name), prefix=prefix)
     if a.studio:
         d = os.path.join(a.out, "htdemucs")
         os.makedirs(d, exist_ok=True)
-        fetch(DEMUCS + "955717e8-8726d21a.th", os.path.join(d, "955717e8-8726d21a.th"), prefix="8726d21a")
+        fetch(DEMUCS + "955717e8-8726e21a.th", os.path.join(d, "955717e8-8726e21a.th"), prefix="8726e21a")
         with open(os.path.join(d, "htdemucs.yaml"), "w") as f:
             f.write("models: ['955717e8']\n")
     print("models ready in", a.out)

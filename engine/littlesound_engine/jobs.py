@@ -25,7 +25,16 @@ DEFAULT_SPEED = {"mdx-onnx:cpu": 0.8, "mdx-onnx:gpu": 0.12, "htdemucs:cpu": 1.2,
 
 BUSY = ("queued", "decoding", "separating", "saving")
 # where each kind of split keeps its finished steps, inside the song's folder
-WORK = {"split": "split-work", "clean": "clean-work", "instruments": "instruments-work"}
+WORK = {"split": "split-work", "clean": "clean-work", "instruments": "instruments-work", "drums": "drums-work", "vocals": "vocals-work"}
+# splitting one stem further: kind of job -> the stem
+FURTHER = {"instruments": "instrumental", "drums": "drums", "vocals": "vocals"}
+
+
+def splitter_for(kind: str):
+    from .separators.instrument_split import InstrumentSplitter
+    from .separators.more_parts import DrumSplitter, VoiceSplitter
+
+    return {"instruments": InstrumentSplitter, "drums": DrumSplitter, "vocals": VoiceSplitter}[kind]
 
 
 def default_models_dir() -> str:
@@ -38,7 +47,7 @@ def default_models_dir() -> str:
     return os.path.abspath(os.path.join(here, "models"))
 
 
-def build_separator(settings: dict):
+def build_separator(settings: dict, quick: bool = False):
     from .separators.demucs_torch import DemucsSeparator
     from .separators.hq import HqSeparator
     from .separators.mdx_onnx import MdxOnnxSeparator
@@ -54,6 +63,8 @@ def build_separator(settings: dict):
     # PCs with less than 6 GB of RAM run the high-quality chain one model at a
     # time (peak ~1.6 GB instead of ~2.6 GB); it is slower to give the first sound.
     low_ram = (total_ram_bytes() or 8 * 2**30) < 6 * 2**30
+    if quick and HqSeparator.available(mdx_dir, hq_dir, quick=True):
+        return HqSeparator(mdx_dir, hq_dir, device=device, low_memory=True, low_ram=low_ram, quick=True)
     if choice in ("auto", "hq") and HqSeparator.available(mdx_dir, hq_dir):
         return HqSeparator(mdx_dir, hq_dir, device=device, low_memory=True, low_ram=low_ram)
     if choice in ("auto", "htdemucs") and DemucsSeparator.available(demucs_dir):
@@ -69,12 +80,11 @@ def models_status(settings: dict) -> dict:
     from .separators.mdx_onnx import MdxOnnxSeparator
 
     mdir = settings.get("models_dir") or default_models_dir()
-    from .separators.instrument_split import InstrumentSplitter
-
     return {
         "dir": mdir,
         "hq": HqSeparator.available(os.path.join(mdir, "mdx"), os.path.join(mdir, "demucs")),
-        "instruments": InstrumentSplitter.available(os.path.join(mdir, "demucs")),
+        "quick": HqSeparator.available(os.path.join(mdir, "mdx"), os.path.join(mdir, "demucs"), quick=True),
+        **{kind: splitter_for(kind).available(mdir) for kind in FURTHER},
         "htdemucs": DemucsSeparator.available(os.path.join(mdir, "htdemucs")),
         "mdx": MdxOnnxSeparator.available(os.path.join(mdir, "mdx")),
     }
@@ -83,8 +93,8 @@ def models_status(settings: dict) -> dict:
 class Job:
     def __init__(self, project_id: str, name: str, source: str, duration: float, kind: str = "split", split: str = "first"):
         self.id = uuid.uuid4().hex[:10]
-        self.kind = kind  # split: a new song | instruments: split its instrumental further | clean: the cleaner split
-        self.split = split  # a new song: which splitter makes it ("first" or "clean")
+        self.kind = kind  # split: a new song | instruments, drums, vocals: split that stem further | clean: the cleaner split
+        self.split = split  # a new song: which splitter makes it ("first", "quick" or "clean")
         self.project_id = project_id
         self.name = name
         self.source = source
@@ -129,12 +139,16 @@ class JobManager:
         """Splits the app was closed on: listed as paused, to be continued or cancelled."""
         for p in reversed(self.lib.list()):
             pid = p["id"]
-            kinds = ["split"] if p.get("status") == "processing" else [k for k in ("clean", "instruments") if os.path.isdir(self._work(pid, k))]
+            kinds = ["split"] if p.get("status") == "processing" else [k for k in ("clean", *FURTHER) if os.path.isdir(self._work(pid, k))]
             for kind in kinds:
-                job = Job(pid, p["name"], self.lib.source_path(pid) or "" if kind == "split" else "", float(p["info"]["duration"]), kind, self.lib.split_of(p) if kind == "split" else "first")
+                job = Job(pid, p["name"], self.lib.source_path(pid) or "" if kind == "split" else "", float(p["info"]["duration"]), kind, self.splitter_of(p) if kind == "split" else "first")
                 job.state = "paused"
                 job.progress = float(read_note(self._work(pid, kind)).get("progress", 0))
                 self.jobs[job.id] = job
+
+    def splitter_of(self, p: dict) -> str:
+        """The splitter a new song was given: the quick one fills the first split too."""
+        return "quick" if p.get("quick") else self.lib.split_of(p)
 
     def _work(self, pid: str, kind: str) -> str:
         return self.lib.path(pid, WORK[kind])
@@ -198,11 +212,11 @@ class JobManager:
         return [j.to_dict() for j in self.jobs.values()]
 
     # ---------------------------------------------------------------------
-    def _get_separator(self):
+    def _get_separator(self, quick: bool = False):
         s = self.lib.settings()
-        key = (s.get("model"), s.get("device"), s.get("models_dir"))
+        key = (quick, s.get("model"), s.get("device"), s.get("models_dir"))
         if self._separator is None or key != self._sep_key:
-            self._separator = build_separator(s)
+            self._separator = build_separator(s, quick)
             self._sep_key = key
         return self._separator
 
@@ -218,8 +232,8 @@ class JobManager:
             if job.stopped():
                 continue
             try:
-                if job.kind == "instruments":
-                    self._run_instruments(job)
+                if job.kind in FURTHER:
+                    self._run_further(job)
                 elif job.kind == "clean" or job.split == "clean":
                     self._run_clean(job)
                 else:
@@ -280,10 +294,12 @@ class JobManager:
     def _run(self, job: Job):
         job.started = time.time()
         job.state = "decoding"
-        sep = self._get_separator()
+        sep = self._get_separator(job.split == "quick")
         job.backend = sep.name
         skey = self._speed_key(sep)
-        speed = self.lib.settings().get("speed", {}).get(skey, DEFAULT_SPEED.get(skey, 1.0))
+        known = self.lib.settings().get("speed", {})
+        guess = 0.45 * known[skey.replace("quick", "hq")] if skey.replace("quick", "hq") in known and sep.name == "quick" else DEFAULT_SPEED.get(skey, 1.0)
+        speed = known.get(skey, guess)
         job._expected = max(job.duration * speed, 5)
         job.eta = job._expected
         mix = audio_io.decode(job.source)
@@ -362,77 +378,82 @@ class JobManager:
         job.state = "done"
         shutil.rmtree(live_dir, ignore_errors=True)
 
-    # ---- split the instrumental further: guitar, piano, other --------------------
+    # ---- split one stem further: the instrumental, the drums or the vocals -----------
 
-    def submit_instruments(self, project_id: str) -> Job:
+    def submit_further(self, project_id: str, kind: str) -> Job:
+        stem = FURTHER[kind]
         p = self.lib.get(project_id)
         if p.get("status") != "done":
             raise ValueError("Split the song first.")
-        if any(s.get("parent") == "instrumental" for s in p.get("stems", [])):
-            raise ValueError("The instrumental is already split.")
-        if j := self.running(project_id, "instruments"):
+        if p.get("kind") == "own" or not any(s["id"] == stem for s in p.get("stems", [])):
+            raise KeyError(stem)
+        if any(s.get("parent") == stem for s in p["stems"]):
+            raise ValueError("This stem is already split.")
+        if kind == "instruments" and self.lib.split_of(p) != "first":
+            raise ValueError("Switch this song back to the first split, then try again.")
+        s = self.lib.settings()
+        if not splitter_for(kind).available(s.get("models_dir") or default_models_dir()):
+            raise ValueError("The model for this is not installed.")
+        if j := self.running(project_id, kind):
             return j
-        return self.submit(project_id, p["name"], "", float(p["info"]["duration"]), kind="instruments")
+        return self.submit(project_id, p["name"], "", float(p["info"]["duration"]), kind=kind)
 
-    def _run_instruments(self, job: Job):
+    def _run_further(self, job: Job):
+        import json
+
         import soundfile as sf
-
-        from .separators.instrument_split import PARTS, InstrumentSplitter
 
         job.started = time.time()
         job.state = "decoding"
         s = self.lib.settings()
-        mdir = s.get("models_dir") or default_models_dir()
-        splitter = InstrumentSplitter(os.path.join(mdir, "demucs"), s.get("device", "auto"))
-        if not InstrumentSplitter.available(os.path.join(mdir, "demucs")):
-            raise RuntimeError("The instrument model is not installed.")
+        splitter = splitter_for(job.kind)(s.get("models_dir") or default_models_dir(), s.get("device", "auto"))
         job.backend = splitter.name
-        pid = job.project_id
-        if self.lib.split_of(self.lib.get(pid)) != "first":
-            raise ValueError("Switch this song back to the first split, then try again.")
-        src = self.lib.stem_path(pid, "instrumental")
+        pid, stem = job.project_id, FURTHER[job.kind]
+        p = self.lib.get(pid)
+        split = self.lib.split_of(p)  # it can't be switched while this runs
+        src = self.lib.stem_path(pid, stem)
         audio, _ = sf.read(src, dtype="float32", always_2d=True)
-        instr = audio.T.copy()
-        g = float(self.lib.get(pid).get("stem_gain", {}).get("instrumental", 1.0))
-        instr *= g
-        skey = "instruments:cpu"
-        speed = s.get("speed", {}).get(skey, 1.2)
-        expected = max(job.duration * speed, 5)
+        audio = audio.T * np.float32(p.get("stem_gain", {}).get(stem, 1.0))
+        skey = f"{job.kind}:cpu"
+        expected = max(job.duration * s.get("speed", {}).get(skey, 1.2), 5)
         job.eta = expected
         job.state = "separating"
         t0 = time.time()
-
-        steps = self._steps(job, splitter.name, instr.shape[1], os.path.getsize(src))
-        on_progress = self._progress(job, steps, expected)
-        parts = splitter.separate(instr, on_progress, job.stopped, steps)
+        steps = self._steps(job, splitter.name, split, p.get("edits", 0), audio.shape[1], os.path.getsize(src))
+        parts = splitter.separate(audio, self._progress(job, steps, expected), job.stopped, steps)
         took = time.time() - t0
         job.state = "saving"
         bits = int(s.get("stem_bits", 16))
-        p = self.lib.get(pid)
-        gains = dict(p.get("stem_gain", {}))
-        peaks_path = self.lib.path(pid, "peaks.json")
-        import json
-
-        peaks = json.load(open(peaks_path)) if os.path.exists(peaks_path) else {}
-        for name in PARTS:
-            sid = f"instrumental-{name}"
-            gg = audio_io.write_stem(self.lib.path(pid, "stems", f"{sid}.flac"), parts[name], bits)
-            if gg > 1.0:
-                gains[sid] = gg
+        gains, peaks = {}, {}
+        for name in splitter.parts:
+            sid = f"{stem}-{name}"
+            g = audio_io.write_stem(os.path.join(self.lib.stems_dir(pid, split), f"{sid}.flac"), parts[name], bits)
+            if g > 1.0:
+                gains[sid] = g
             peaks[sid] = analysis.peaks(parts[name], 6000)
-        p = self.lib.get(pid)
-        p["stems"] = [x for x in p["stems"] if x.get("parent") != "instrumental"] + [
-            {"id": f"instrumental-{n}", "parent": "instrumental"} for n in PARTS]
-        p["stem_gain"] = gains
-        self.lib.save(p)
+        peaks_path = self.lib.peaks_path(pid, split)
+        if os.path.exists(peaks_path):
+            with open(peaks_path, encoding="utf-8") as f:
+                peaks = {**json.load(f), **peaks}
         self.lib._write_json(peaks_path, peaks)
+        p = self.lib.get(pid)
+        at = next(i for i, x in enumerate(p["stems"]) if x["id"] == stem)
+        p["stems"][at + 1 : at + 1] = [{"id": f"{stem}-{n}", "parent": stem} for n in splitter.parts]
+        p["stem_gain"] = {**p.get("stem_gain", {}), **gains}
+        self.lib.save(p)
         if job.duration > 10 and not steps.reused:
-            sp = dict(self.lib.settings().get("speed", {}))
-            sp[skey] = took / job.duration if skey not in sp else 0.5 * sp[skey] + 0.5 * took / job.duration
-            self.lib.update_settings({"speed": sp})
+            old = self.lib.settings().get("speed", {}).get(skey)
+            now = took / job.duration
+            self.lib.update_settings({"speed": {skey: now if old is None else 0.5 * old + 0.5 * now}})
         job.progress = 1.0
         job.eta = 0
         job.state = "done"
+
+    def join(self, project_id: str, stem: str) -> dict:
+        """Undo a further split: the stem comes back whole and its parts are removed."""
+        if any(self.busy(project_id, kind) for kind in FURTHER):
+            raise ValueError("Wait for the current split to finish first.")
+        return self.lib.join_parts(project_id, stem)
 
     # ---- the cleaner split (your own model file), kept next to the first one -------
 
@@ -449,8 +470,10 @@ class JobManager:
 
     def check_split(self, split: str) -> str:
         """The splitter asked for a new song, if it can be used."""
-        if split not in ("first", "clean"):
-            raise ValueError("split must be first or clean")
+        if split not in ("first", "quick", "clean"):
+            raise ValueError("split must be first, quick or clean")
+        if split == "quick" and not models_status(self.lib.settings())["quick"]:
+            raise ValueError("The quick splitter's model is not installed.")
         if split == "clean" and self.clean.status()["state"] != "ready":
             raise ValueError("Load the cleaner splitter's model in Settings first.")
         return split

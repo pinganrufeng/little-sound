@@ -8,8 +8,8 @@ import type { Strings } from "../i18n";
 const FORMATS: ExportFormat["format"][] = ["wav", "aiff", "flac", "mp3", "aac", "ogg"];
 const LOSSLESS = ["wav", "aiff", "flac"];
 const EXT: Record<string, string> = { wav: "wav", aiff: "aiff", flac: "flac", mp3: "mp3", aac: "m4a", ogg: "ogg" };
-const ZH_STEMS: Record<string, string> = { vocals: "人声", drums: "鼓", bass: "贝斯", instrumental: "伴奏", "instrumental-guitar": "吉他", "instrumental-piano": "钢琴", "instrumental-other": "其他乐器" };
-const EN_STEMS: Record<string, string> = { vocals: "Vocals", drums: "Drums", bass: "Bass", instrumental: "Instrumental", "instrumental-guitar": "Guitar", "instrumental-piano": "Piano", "instrumental-other": "Keys & Other" };
+const ZH_STEMS: Record<string, string> = { vocals: "人声", drums: "鼓", bass: "贝斯", instrumental: "伴奏", "instrumental-guitar": "吉他", "instrumental-piano": "钢琴", "instrumental-other": "其他乐器", "drums-kick": "底鼓", "drums-snare": "军鼓", "drums-cymbals": "踩镲和镲片", "drums-toms": "嗵鼓", "vocals-lead": "主唱", "vocals-backing": "和声" };
+const EN_STEMS: Record<string, string> = { vocals: "Vocals", drums: "Drums", bass: "Bass", instrumental: "Instrumental", "instrumental-guitar": "Guitar", "instrumental-piano": "Piano", "instrumental-other": "Keys & Other", "drums-kick": "Kick", "drums-snare": "Snare", "drums-cymbals": "Hats & Cymbals", "drums-toms": "Toms", "vocals-lead": "Lead Vocal", "vocals-backing": "Backing Vocals" };
 
 export function fileName(p: Project, stem: string, fmt: ExportFormat, lang: string, part?: SongPart | null) {
   const own = p.stems.find((s) => s.id === stem)?.label;

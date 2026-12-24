@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
-import { api, audioUrl, canDragOut, liveUrl, playStems, stemColor, stemLabel, type LiveSong, type Project } from "../api";
+import { api, audioUrl, FURTHER, canDragOut, liveUrl, playStems, stemColor, stemLabel, type LiveSong, type Project } from "../api";
 
 const STEMS = ["vocals", "drums", "bass", "instrumental"];
 import { Mixer, type StemState } from "../audio/Mixer";
@@ -10,7 +10,8 @@ import { formatEta, formatTime } from "../i18n";
 import TempoBox from "../components/TempoBox";
 import ShiftPanel from "../components/ShiftPanel";
 import Confirm from "../components/Confirm";
-import CleanSplit from "../components/CleanSplit";
+import CleanSplit, { songChanged } from "../components/CleanSplit";
+import FurtherButton from "../components/FurtherButton";
 import DragOut from "../components/DragOut";
 import { PLAY_STARTED, SetView, transposeKey, type SoloControls } from "./Live";
 import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
@@ -63,24 +64,33 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   const want = useRef<{ bpm: number | null; st: number } | null>(null);
   const [gridRead, setGridRead] = useState(0);
   const live = project?.status === "processing";
+  const [join, setJoin] = useState<string | null>(null); // the stem to put back together
+  /** the stem this one is the first part of */
+  const parentOf = (stem: string) => {
+    const parent = project?.stems.find((s) => s.id === stem)?.parent;
+    return parent && project?.stems.find((s) => s.parent === parent)?.id === stem ? parent : null;
+  };
   const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled" && j.kind === "split");
   const cleanJob = jobs.filter((j) => j.project_id === id && j.kind === "clean" && j.state !== "cancelled").pop(); // the latest one
-  const instJob = jobs.filter((j) => j.project_id === id && j.kind === "instruments" && j.state !== "cancelled").pop();
-  const instBusy = !!instJob && ["queued", "decoding", "separating", "saving"].includes(instJob.state);
+  // the instrumental, the drums or the vocals being split further: the latest job of each
+  const furtherJob = (stem: string) => jobs.filter((j) => j.project_id === id && j.kind === FURTHER[stem] && j.state !== "cancelled").pop();
   /** Remember where the song is, its levels, tempo and key: its stems are about to be loaded again. */
   const keep = (m: Mixer, playing = m.playing) => {
     const own = !grid || Math.abs(applied - grid.bpm) < 1e-6;
     carry.current = { pos: own ? m.position() : (m.position() * applied) / grid.bpm, playing, states: Object.fromEntries(m.ids.map((s) => [s, m.state(s)])) };
     want.current = own && !appliedKey ? null : { bpm: own ? null : applied, st: appliedKey };
   };
-  // the instrumental was split further: reload with its parts, keeping position and levels
-  const instDone = instJob?.state === "done";
+  // a stem was split further: reload with its parts, keeping position and levels
+  const furtherDone = Object.keys(FURTHER).filter((s) => furtherJob(s)?.state === "done").map((s) => furtherJob(s)!.id).join();
+  const furtherSeen = useRef(furtherDone);
   useEffect(() => {
-    if (!instDone || !project || project.stems.some((s) => s.parent === "instrumental")) return;
+    if (furtherSeen.current === furtherDone) return;
+    furtherSeen.current = furtherDone;
+    if (!furtherDone || !project) return;
     const m = mixer.current;
     if (m) keep(m);
     setVersion((v) => v + 1);
-  }, [instDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [furtherDone]); // eslint-disable-line react-hooks/exhaustive-deps
   const jobDone = job?.state === "done";
   // the other split was chosen: reload the stems, keeping position and levels
   useEffect(() => {
@@ -550,20 +560,12 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                       <button className={`icon ${st.mute ? "on" : ""}`} onClick={() => set(stem, { mute: !st.mute })} title={t.mute} aria-pressed={st.mute}>
                         M
                       </button>
-                      {stem === "instrumental" && !live && health?.models.instruments && (
-                        <button
-                          className={`icon ${instBusy ? "on" : ""}`}
-                          title={instBusy ? `${t.splittingInstrumental} · ${Math.round((instJob?.progress ?? 0) * 100)}%` : `${t.splitInstrumental}. ${t.splitInstrumentalHelp}`}
-                          aria-label={t.splitInstrumental}
-                          disabled={instBusy}
-                          onClick={() => api.splitInstrumental(id).then(refreshJobs).catch((e) => setErr((e as Error).message))}
-                        >
-                          {instBusy ? `${Math.round((instJob?.progress ?? 0) * 100)}%` : "⑂"}
-                        </button>
+                      {!live && project.kind !== "own" && FURTHER[stem] && health?.models[FURTHER[stem]] && (
+                        <FurtherButton stem={stem} job={furtherJob(stem)} onStart={() => api.splitFurther(id, FURTHER[stem]).then(refreshJobs).catch((e) => setErr((e as Error).message))} onStop={setCancelAsk} />
                       )}
-                      {stem === "instrumental" && !live && instBusy && instJob && (
-                        <button className="icon ghost" title={t.cancelSplitHelp} aria-label={t.cancelSplit} onClick={() => setCancelAsk(instJob.id)}>
-                          ✕
+                      {!live && parentOf(stem) && project.kind !== "own" && !(project.split === "clean" && parentOf(stem) === "instrumental") && (
+                        <button className="icon" title={t.joinParts.replace("{name}", stemLabel(project, parentOf(stem)!, t))} aria-label={t.joinParts.replace("{name}", stemLabel(project, parentOf(stem)!, t))} onClick={() => setJoin(parentOf(stem)!)}>
+                          ⤺
                         </button>
                       )}
                       {!live && hasNotes(stem, project.stems.find((s) => s.id === stem)?.label ?? "") && (
@@ -645,6 +647,17 @@ export default function ProjectView({ id, active = true }: { id: string; active?
             {canDragOut() ? t.dragOutHint : t.dragHint}
           </div>
         </>
+      )}
+      {join && project && (
+        <Confirm
+          message={t.joinAsk.replace("{name}", stemLabel(project, join, t))}
+          action={t.joinDo}
+          onNo={() => setJoin(null)}
+          onYes={() => {
+            setJoin(null);
+            api.joinParts(id, join).then(songChanged, (e: Error) => setErr(e.message));
+          }}
+        />
       )}
       {download && project && <DownloadDialog project={project} stem={download} bpm={tempoChanged ? applied : undefined} semitones={appliedKey} onClose={() => setDownload(null)} />}
       {downloadAll && project && <DownloadAllDialog project={project} bpm={tempoChanged ? applied : undefined} semitones={appliedKey} onClose={() => setDownloadAll(false)} />}

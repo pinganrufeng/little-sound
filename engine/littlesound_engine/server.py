@@ -224,7 +224,9 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         if item["path"].startswith(lib.incoming_dir):
             os.remove(item["path"])
         project["thumbnail"] = item["thumbnail"]
-        project["split"] = split
+        project["split"] = "first" if split == "quick" else split
+        if split == "quick":
+            project["quick"] = True
         lib.save(project)
         src = lib.source_path(project["id"])
         return jobs.submit(project["id"], name, src, item["info"]["duration"], split=split).to_dict()
@@ -240,7 +242,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         src = lib.source_path(pid)
         if not src:
             raise ValueError("The original song is no longer saved. Add it again.")
-        split = jobs.check_split(lib.split_of(project))
+        split = jobs.check_split(jobs.splitter_of(project))
         for jid in [j.id for j in jobs.jobs.values() if j.project_id == pid]:
             jobs.jobs.pop(jid)
         project["status"] = "processing"
@@ -351,7 +353,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             return {"bpm": None, "offset": 0.0}
         if not project.get("bpm_fixed") and (project.get("beat_offset") is None or project.get("bpm_version", 1) < analysis.BPM_VERSION):
             try:
-                src = lib.play_path(pid, "drums")
+                src = own_stems.original(lib, pid, "drums", lib.split_of(lib.get(pid)))[0]
             except KeyError:
                 src = lib.source_path(pid)
             y = audio_io.decode(src, sr=analysis.AN_SR, mono=True)[0] if src else None
@@ -381,7 +383,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         else:
             # at half speed only every other old beat is a beat: find the grid that fits
             try:
-                src = lib.play_path(pid, "drums")
+                src = own_stems.original(lib, pid, "drums", lib.split_of(lib.get(pid)))[0]
             except KeyError:
                 src = lib.source_path(pid)
             y = audio_io.decode(src, sr=analysis.AN_SR, mono=True)[0] if src else None
@@ -570,7 +572,16 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.post("/api/projects/{pid}/split-instrumental", dependencies=[api])
     def split_instrumental(pid: str):
         """Split the instrumental further into guitar, piano and keys & other."""
-        return jobs.submit_instruments(pid).to_dict()
+        return jobs.submit_further(pid, "instruments").to_dict()
+
+    @app.post("/api/projects/{pid}/split-further/{kind}", dependencies=[api])
+    def split_further(pid: str, kind: str):
+        """Split one stem further: instruments, drums (kick, snare, cymbals, toms) or vocals (lead, backing)."""
+        return jobs.submit_further(pid, kind).to_dict()
+
+    @app.delete("/api/projects/{pid}/parts/{stem}", dependencies=[api])
+    def join_parts(pid: str, stem: str):
+        return jobs.join(pid, stem)
 
     # ---- the cleaner splitter (a model file you load yourself) --------------
     @app.post("/api/clean-model", dependencies=[api])
@@ -591,7 +602,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.post("/api/projects/{pid}/split", dependencies=[api])
     def use_split(pid: str, body: SplitIn):
         """Play, export and show the first or the cleaner split. Both stay on disk."""
-        if jobs.busy(pid, "instruments"):
+        if any(jobs.busy(pid, kind) for kind in ("instruments", "drums", "vocals")):
             raise ValueError("Wait for the current split to finish first.")
         return lib.use_split(pid, body.use)
 

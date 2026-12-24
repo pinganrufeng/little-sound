@@ -176,7 +176,8 @@ export class Mixer {
   /** Is this stem heard right now, given solo and mute on all stems? */
   audible(id: string): boolean {
     const anySolo = [...this.channels.values()].some((c) => c.state.solo);
-    const s = this.channels.get(id)!.state;
+    const s = this.channels.get(id)?.state;
+    if (!s) return !anySolo; // a stem that is still on its way (the song's stems just changed)
     return anySolo ? s.solo && !s.mute : !s.mute;
   }
 

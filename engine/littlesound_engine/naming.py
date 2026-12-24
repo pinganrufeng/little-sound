@@ -5,9 +5,13 @@ import re
 
 STEM_LABELS = {
     "en": {"vocals": "Vocals", "drums": "Drums", "bass": "Bass", "instrumental": "Instrumental",
-           "instrumental-guitar": "Guitar", "instrumental-piano": "Piano", "instrumental-other": "Keys & Other"},
+           "instrumental-guitar": "Guitar", "instrumental-piano": "Piano", "instrumental-other": "Keys & Other",
+           "drums-kick": "Kick", "drums-snare": "Snare", "drums-cymbals": "Hats & Cymbals", "drums-toms": "Toms",
+           "vocals-lead": "Lead Vocal", "vocals-backing": "Backing Vocals"},
     "zh": {"vocals": "人声", "drums": "鼓", "bass": "贝斯", "instrumental": "伴奏",
-           "instrumental-guitar": "吉他", "instrumental-piano": "钢琴", "instrumental-other": "其他乐器"},
+           "instrumental-guitar": "吉他", "instrumental-piano": "钢琴", "instrumental-other": "其他乐器",
+           "drums-kick": "底鼓", "drums-snare": "军鼓", "drums-cymbals": "踩镲和镲片", "drums-toms": "嗵鼓",
+           "vocals-lead": "主唱", "vocals-backing": "和声"},
 }
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}

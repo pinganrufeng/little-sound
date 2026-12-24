@@ -86,11 +86,15 @@ export interface ImportItem {
   thumbnail: number[];
 }
 
+/** splitting one stem further, and the stem it is */
+export type Further = "instruments" | "drums" | "vocals";
+export const FURTHER: Record<string, Further> = { instrumental: "instruments", drums: "drums", vocals: "vocals" };
+
 export interface Job {
   id: string;
-  kind: "split" | "instruments" | "clean";
+  kind: "split" | "clean" | Further;
   /** a new song: the splitter that makes it */
-  split: "first" | "clean";
+  split: "first" | "quick" | "clean";
   project_id: string;
   name: string;
   state: "queued" | "decoding" | "separating" | "saving" | "paused" | "done" | "error" | "cancelled";
@@ -291,7 +295,7 @@ export interface CleanModel {
 export interface Health {
   version: string;
   device: { gpu: boolean; provider: string; label: string };
-  models: { dir: string; hq: boolean; htdemucs: boolean; mdx: boolean; instruments?: boolean; clean?: CleanModel };
+  models: { dir: string; hq: boolean; htdemucs: boolean; mdx: boolean; instruments?: boolean; drums?: boolean; vocals?: boolean; quick?: boolean; clean?: CleanModel };
   data_dir: string;
 }
 
@@ -334,7 +338,7 @@ export const api = {
     return req<ImportItem>("POST", "/api/import/upload", fd);
   },
   importPath: (path: string) => req<ImportItem>("POST", "/api/import/path", { path }),
-  startJob: (import_id: string, name?: string, split: "first" | "clean" = "first") => req<Job>("POST", "/api/jobs", { import_id, name, split }),
+  startJob: (import_id: string, name?: string, split: "first" | "quick" | "clean" = "first") => req<Job>("POST", "/api/jobs", { import_id, name, split }),
   jobs: () => req<Job[]>("GET", "/api/jobs"),
   retry: (projectId: string) => req<Job>("POST", `/api/projects/${projectId}/retry`),
   /** stop for now and keep what is finished, also when the app closes; then carry on */
@@ -365,7 +369,8 @@ export const api = {
   hear: (id: string, what: string) => req<Heard>("POST", hearPath(id, what)),
   stopHearing: (id: string, what: string) => req<{ ok: boolean }>("DELETE", hearPath(id, what)),
   editHeard: (id: string, what: string, items: (Note | Chord)[] | null) => req<Heard>("PUT", hearPath(id, what), { items }),
-  splitInstrumental: (id: string) => req<Job>("POST", `/api/projects/${id}/split-instrumental`),
+  splitFurther: (id: string, kind: Further) => req<Job>("POST", `/api/projects/${id}/split-further/${kind}`),
+  joinParts: (id: string, stem: string) => req<Project>("DELETE", `/api/projects/${id}/parts/${stem}`),
   loadCleanModel: (path: string) => req<CleanModel>("POST", "/api/clean-model", { path }),
   removeCleanModel: () => req<CleanModel>("DELETE", "/api/clean-model"),
   splitClean: (id: string) => req<Job>("POST", `/api/projects/${id}/split-clean`),

@@ -228,6 +228,36 @@ class Library:
             os.remove(self.peaks_path(pid, split))
         return p
 
+    def join_parts(self, pid: str, stem: str) -> dict:
+        """Put a stem that was split further back together: its parts are deleted."""
+        p = self.get(pid)
+        split = self.split_of(p)
+        parts = [s["id"] for s in p.get("stems", []) if s.get("parent") == stem]
+        whole = os.path.join(self.stems_dir(pid, split), f"{stem}.flac")
+        if not parts:
+            raise KeyError(stem)
+        if not os.path.exists(whole):
+            raise ValueError("The whole stem is no longer there.")
+        p["stems"] = [s for s in p["stems"] if s["id"] not in parts]
+        for key in self.SPLIT_KEYS:
+            if key != "stems" and key in p:
+                p[key] = {s: v for s, v in p[key].items() if s not in parts}
+        p["rev"] = int(p.get("rev", 0)) + 1
+        self.save(p)
+        try:
+            with open(self.peaks_path(pid, split), encoding="utf-8") as f:
+                peaks = json.load(f)
+            self._write_json(self.peaks_path(pid, split), {s: v for s, v in peaks.items() if s not in parts})
+        except (OSError, ValueError):
+            pass
+        orig = self.path(pid, "stems_orig" if split == "first" else f"stems_orig-{split}")
+        for s in parts:
+            for f in (os.path.join(self.stems_dir(pid, split), f"{s}.flac"), os.path.join(orig, f"{s}.flac"), os.path.join(orig, f"{s}.swap.flac")):
+                if os.path.exists(f):
+                    os.remove(f)
+        shutil.rmtree(self.path(pid, "tempo"), ignore_errors=True)
+        return p
+
     def together(self, pid: str, stem: str, split: str | None = None):
         """For tempo and key changes: this stem as one of the stems that make up the song."""
         from . import audio_io

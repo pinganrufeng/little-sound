@@ -49,7 +49,7 @@ def main():
     latest = {"version": version, "notes": notes, "full": entry(full, version), "small": {**entry(small, version), "pack": pack}}
     with open(os.path.join(out, "latest.json"), "w", encoding="utf-8") as f:
         json.dump(latest, f, ensure_ascii=False, indent=1)
-    print(json.dumps(latest, ensure_ascii=False, indent=1))
+    print(json.dumps(latest, indent=1))  # plain ASCII: a Windows console may not know 中文
 
 
 main()

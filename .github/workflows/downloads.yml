@@ -25,6 +25,10 @@ jobs:
       - name: Copy the newest release
         run: |
           if [ -z "$TOKEN" ]; then echo "::warning::DOWNLOADS_TOKEN is not set, nothing copied"; exit 0; fi
+          TOKEN=$(printf %s "$TOKEN" | tr -d '[:space:]"') # a stray space or line break from pasting
+          case "$TOKEN" in github_pat_*|ghp_*) ;; *) echo "::error::DOWNLOADS_TOKEN doesn't start like a GitHub token (github_pat_…)"; exit 1;; esac
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$TO")
+          if [ "$code" != 200 ]; then echo "::error::GitHub doesn't accept DOWNLOADS_TOKEN for $TO ($code)"; exit 1; fi
           v=$(GH_TOKEN=${{ github.token }} gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           GH_TOKEN=${{ github.token }} gh release download "$v" -R "$GITHUB_REPOSITORY" -D files
           # what latest.json promises must be what is uploaded

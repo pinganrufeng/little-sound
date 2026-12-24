@@ -6,14 +6,24 @@ import { api, canDragOut, dragOut, stemColor, stemLabel, type Project } from "..
  * A handle to drag stems straight into a DAW, at the tempo and key you hear. The files are made
  * when you press it (at once if they were made before), because the system wants real files.
  */
-export default function DragOut({ project, stems, bpm, semitones = 0, label }: { project: Project; stems: string[]; bpm: number | null; semitones?: number; label?: string }) {
+export default function DragOut({ project, stems, bpm, semitones = 0, label, make, name }: {
+  project: Project;
+  stems: string[];
+  bpm: number | null;
+  semitones?: number;
+  label?: string;
+  /** something other than whole stems: how its files are made, and what to call it */
+  make?: () => Promise<{ paths: string[] }>;
+  name?: string;
+}) {
   const { t, lang } = useApp();
   const [state, setState] = useState<"idle" | "making" | "ready">("idle");
   const [err, setErr] = useState<string | null>(null);
   const press = useRef<(() => void) | null>(null); // ends the press that is going on
   useEffect(() => () => press.current?.(), []);
+  const kept = useRef<{ what: string; paths: string[] } | null>(null);
   // another tempo, key or split: the files made before are not these
-  const what = `${project.id}|${stems.join()}|${bpm}|${semitones}|${project.rev ?? 0}`;
+  const what = `${project.id}|${stems.join()}|${bpm}|${semitones}|${project.rev ?? 0}|${name ?? ""}`;
   useEffect(() => setState("idle"), [what]);
   if (!canDragOut()) return null;
 
@@ -25,7 +35,7 @@ export default function DragOut({ project, stems, bpm, semitones = 0, label }: {
     let moved = false;
     let paths: string[] | null = null;
     const from = { x: e.clientX, y: e.clientY };
-    const image = picture(e.currentTarget, stems.map((s) => stemLabel(project, s, t)));
+    const image = picture(e.currentTarget, name ? [name] : stems.map((s) => stemLabel(project, s, t)));
     const end = () => {
       held = false;
       window.removeEventListener("pointermove", move);
@@ -49,7 +59,9 @@ export default function DragOut({ project, stems, bpm, semitones = 0, label }: {
     setErr(null);
     setState((s) => (s === "ready" ? s : "making"));
     try {
-      paths = (await api.dragFiles(project.id, stems, bpm, semitones, lang)).paths;
+      if (make && kept.current?.what === what) paths = kept.current.paths;
+      else paths = (await (make ? make() : api.dragFiles(project.id, stems, bpm, semitones, lang))).paths;
+      kept.current = { what, paths };
       setState("ready");
       go();
     } catch (x) {
@@ -67,7 +79,7 @@ export default function DragOut({ project, stems, bpm, semitones = 0, label }: {
       onPointerDown={down}
       onDragStart={(e) => e.preventDefault()}
       title={help}
-      aria-label={label ?? `${t.dragStem} (${stemLabel(project, stems[0], t)})`}
+      aria-label={label ?? `${t.dragStem} (${name ?? stemLabel(project, stems[0], t)})`}
       style={label ? undefined : { ["--stem-color" as string]: stemColor(project, stems[0]) }}
     >
       {state === "making" ? <span className="spin">◌</span> : "⠿"}

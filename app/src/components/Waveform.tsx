@@ -12,9 +12,10 @@ interface Props {
   dim?: boolean;
 }
 
+/** A canvas can't read CSS variables: "var(--name)" and "var(--name, fallback)" are looked up first. */
 function resolveColor(c: string): string {
-  const m = c.match(/^var\((--[\w-]+)\)$/);
-  return m ? getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || "#b9a3ff" : c;
+  const m = c.match(/^var\((--[\w-]+)(?:,\s*(.+))?\)$/);
+  return m ? getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || (m[2] ? resolveColor(m[2]) : "#b9a3ff") : c;
 }
 
 /** Mirrored peak waveform on a canvas, with playhead, zoom window and click-to-seek. */

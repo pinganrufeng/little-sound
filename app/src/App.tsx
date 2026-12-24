@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import ReferenceView from "./screens/Reference";
+import SamplesView from "./screens/Samples";
 import { api, connect, restartEngine, type Health, type ImportItem, type Job, type Settings } from "./api";
 import { formatTime, strings, type Lang, type Strings } from "./i18n";
 import Splash from "./screens/Splash";
@@ -8,7 +10,7 @@ import History from "./screens/History";
 import SettingsView from "./screens/Settings";
 import LiveView from "./screens/Live";
 
-export type Route = { name: "home" } | { name: "live" } | { name: "history" } | { name: "settings" } | { name: "project"; id: string };
+export type Route = { name: "home" } | { name: "samples" } | { name: "reference" } | { name: "live" } | { name: "history" } | { name: "settings" } | { name: "project"; id: string };
 
 interface Ctx {
   lang: Lang;
@@ -174,7 +176,7 @@ export default function App() {
             <div className="page muted">{t.engineStarting}</div>
           ) : (
             <>
-              {route.name === "home" ? <Home /> : route.name === "history" ? <History /> : route.name === "settings" ? <SettingsView /> : null}
+              {route.name === "home" ? <Home /> : route.name === "history" ? <History /> : route.name === "settings" ? <SettingsView /> : route.name === "samples" ? <SamplesView /> : route.name === "reference" ? <ReferenceView /> : null}
               {liveOpened && (
                 <div style={{ display: route.name === "live" ? undefined : "none" }}>
                   <LiveView active={route.name === "live"} />

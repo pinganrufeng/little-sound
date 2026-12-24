@@ -65,7 +65,42 @@ export const liveUrl = (pid: string, stem: string, idx: number) => `${base}/api/
 export const audioUrl = (pid: string, stem: string, bpm?: number | null, semitones = 0, rev = 0) =>
   `${base}/api/projects/${pid}/audio/${stem}?t=${encodeURIComponent(token)}${bpm ? `&bpm=${bpm}` : ""}${semitones ? `&st=${semitones}` : ""}${rev ? `&v=${rev}` : ""}`;
 
+/** a hit or loop on its own, as it would be saved */
+export const sampleUrl = (pid: string, s: Sample, level: boolean, rev = 0) =>
+  `${base}/api/projects/${pid}/sample/${encodeURIComponent(s.stem)}?t=${encodeURIComponent(token)}&a=${s.start}&b=${s.end}&loop=${s.type === "loop"}&level=${level}&v=${rev}`;
+/** the whole song as it came in */
+export const mixUrl = (pid: string, rev = 0) => `${base}/api/projects/${pid}/mix?t=${encodeURIComponent(token)}&v=${rev}`;
+
 // ---------- types ----------
+/** something found in a stem: a single hit or a loop of whole bars */
+export interface Sample {
+  stem: string;
+  type: "hit" | "loop";
+  kind: "kick" | "snare" | "hat" | "tom" | "hit" | "loop";
+  start: number;
+  end: number;
+  /** nothing else sounds before it or under its end */
+  clean: boolean;
+  peaks: number[];
+  bars?: number;
+  bar?: number;
+  /** a loop: how often the song plays it */
+  times?: number;
+}
+
+export interface Loudness {
+  lufs: number;
+  peak: number;
+  punch: number;
+  range: number;
+  width: number;
+  bands: number[];
+}
+export interface Measured {
+  centres: number[];
+  parts: Record<string, Loudness>;
+}
+
 export interface AudioInfo {
   duration: number;
   sample_rate: number;
@@ -387,6 +422,11 @@ export const api = {
   trimStem: (id: string, stem: string, part: [number, number] | []) => req<Project>("POST", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/trim`, { part }),
   swapStem: (id: string, stem: string, file: string) => req<Project>("POST", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/swap`, { id: file }),
   unswapStem: (id: string, stem: string) => req<Project>("DELETE", `/api/projects/${id}/stems/${encodeURIComponent(stem)}/swap`),
+  findSamples: (id: string, stem: string, loop?: { bars: number; start: number; bar: number }) =>
+    req<Sample[]>("GET", `/api/projects/${id}/samples/${encodeURIComponent(stem)}${loop ? `?bars=${loop.bars}&start=${loop.start}&bar=${loop.bar}` : ""}`),
+  saveKit: (id: string, items: (Sample & { name: string })[], level: boolean, folder: string) =>
+    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/save-kit`, { items: items.map(({ stem, type, kind, start, end, name }) => ({ stem, type, kind, start, end, name })), level, folder }),
+  measure: (id: string) => req<Measured>("GET", `/api/projects/${id}/measure`),
   saveNotes: (id: string, body: { what: string; kind: "midi" | "text"; label: string; text?: string; bpm?: number; semitones?: number }) =>
     req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/save-notes`, body),
   alignStem: (id: string, stem: string, ref?: string) =>

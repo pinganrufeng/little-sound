@@ -83,15 +83,13 @@ export default function Home() {
           <span className="title">{t.wsRemix}</span>
           <span className="muted">{t.wsRemixDesc}</span>
         </button>
-        <button className="ws card" disabled>
+        <button className="ws card" onClick={() => go({ name: "samples" })}>
           <span className="title">{t.wsSample}</span>
           <span className="muted">{t.wsSampleDesc}</span>
-          <span className="badge">{t.comingSoon}</span>
         </button>
-        <button className="ws card" disabled>
+        <button className="ws card" onClick={() => go({ name: "reference" })}>
           <span className="title">{t.wsReference}</span>
           <span className="muted">{t.wsReferenceDesc}</span>
-          <span className="badge">{t.comingSoon}</span>
         </button>
       </div>
 

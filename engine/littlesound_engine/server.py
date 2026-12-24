@@ -2,6 +2,7 @@
 per-launch token, so web pages in a browser cannot talk to it."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -13,10 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import __version__, analysis, audio_io, device, exporter, own_stems, timestretch
+from . import __version__, analysis, audio_io, compare, device, exporter, own_stems, samples, timestretch
 from .hearing import Hearing
 from .jobs import JobManager, models_status
 from .library import Library
@@ -35,7 +36,7 @@ class PathIn(BaseModel):
 class JobIn(BaseModel):
     import_id: str
     name: str | None = None
-    split: str = "first"  # first | clean (straight to the cleaner split)
+    split: str = "first"  # first | quick | clean (straight to the cleaner split)
 
 
 class RenameIn(BaseModel):
@@ -60,6 +61,12 @@ class TempoIn(BaseModel):
 
 class LiveIn(BaseModel):
     name: str
+
+
+class KitIn(BaseModel):
+    items: list[dict]  # {"stem", "type": "hit" | "loop", "start", "end", "name"}
+    level: bool = True  # hits all peak at -1 dB
+    folder: str = "Kit"
 
 
 class RevealIn(BaseModel):
@@ -416,6 +423,41 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.put("/api/projects/{pid}/hear/{what}", dependencies=[api])
     def edit_heard(pid: str, what: str, body: HeardIn):
         return hearing.edit(pid, what, body.items)
+
+    # ---- Sample workspace -----------------------------------------------------
+    @app.get("/api/projects/{pid}/samples/{stem}", dependencies=[api])
+    def find_samples(pid: str, stem: str, bars: int = 0, start: float = 0.0, bar: float = 0.0):
+        """Single hits of a stem, or (bars = 1, 2, 4) its different loops."""
+        stem = os.path.basename(stem)
+        x = samples.stem_audio(lib, pid, stem)
+        return samples.loops(stem, x, start, bar, bars) if bars else samples.hits(stem, x)
+
+    @app.get("/api/projects/{pid}/sample/{stem}", dependencies=[api])
+    def hear_sample(pid: str, stem: str, a: float, b: float, loop: bool = False, level: bool = True):
+        import soundfile as sf
+
+        y = samples.piece(lib, pid, os.path.basename(stem), a, b, loop, level and not loop)
+        out = io.BytesIO()
+        sf.write(out, y.T, audio_io.SR, format="WAV", subtype="FLOAT")
+        return Response(out.getvalue(), media_type="audio/wav")
+
+    @app.post("/api/projects/{pid}/save-kit", dependencies=[api])
+    def save_kit(pid: str, body: KitIn):
+        return samples.save(lib, pid, body.items, body.level, body.folder)
+
+    # ---- Reference workspace --------------------------------------------------
+    @app.get("/api/projects/{pid}/measure", dependencies=[api])
+    def measure_song(pid: str):
+        return compare.song(lib, pid)
+
+    @app.get("/api/projects/{pid}/mix", dependencies=[api])
+    def whole_mix(pid: str):
+        """The song as it came in (or all its stems together), whatever its file type was."""
+        import soundfile as sf
+
+        out = io.BytesIO()
+        sf.write(out, compare.whole(lib, pid).T, audio_io.SR, format="WAV", subtype="FLOAT")
+        return Response(out.getvalue(), media_type="audio/wav")
 
     @app.post("/api/projects/{pid}/save-notes", dependencies=[api])
     def save_notes(pid: str, body: NotesFileIn):

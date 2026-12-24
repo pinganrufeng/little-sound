@@ -2318,3 +2318,43 @@ button.icon.on-soft {
   fill: var(--ref-b);
   font-weight: 700;
 }
+
+/* where the click goes */
+.out-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+.out-modes label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.out-modes label.on {
+  border-color: var(--accent);
+}
+.out-modes label > span {
+  display: flex;
+  flex-direction: column;
+}
+.out-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+.out-slider input {
+  flex: 1;
+}
+.outputs-dialog select {
+  max-width: 320px;
+}
+.ears-warn {
+  color: var(--danger);
+  border-color: var(--danger);
+  text-align: left;
+}

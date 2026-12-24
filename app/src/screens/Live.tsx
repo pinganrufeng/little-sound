@@ -9,6 +9,8 @@ import ArrangementExport from "../components/ArrangementExport";
 import ArrangementRack from "../components/ArrangementRack";
 import { moveChord, usesFlats } from "../audio/names";
 import ControlsDialog from "../components/ControlsDialog";
+import OutputsDialog from "../components/OutputsDialog";
+import { savedOutputs } from "../audio/outputs";
 import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 import { actionFor, keyId, midi, type Action } from "../audio/controls";
 import Confirm from "../components/Confirm";
@@ -137,6 +139,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
   const [notesOpen, setNotesOpen] = useState<string | null>(null); // stem whose notes are shown
   const [chordsOn, setChordsOn] = useState(() => localStorage.getItem("littlesound.chords") === "1");
   const [pedals, setPedals] = useState(false); // the pedal / MIDI dialog
+  const [outputs, setOutputs] = useState(false); // where the click goes
   const [exporting, setExporting] = useState(false); // the arrangement export dialog
   const [, setTick] = useState(0);
   const [loading, setLoading] = useState<string | null>(null); // what we're waiting for
@@ -202,6 +205,8 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
   useEffect(() => {
     const p = new LivePlayer();
     p.sound = clickSound;
+    p.out.onState = () => setTick((x) => x + 1);
+    p.out.apply(savedOutputs());
     player.current = p;
     if (import.meta.env.DEV) (window as unknown as { __livePlayer: LivePlayer }).__livePlayer = p; // for tests
     p.onChange = () => setTick((x) => x + 1);
@@ -930,6 +935,11 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
           {err} ✕
         </div>
       )}
+      {pl && pl.out.state !== "ok" && (
+        <button className="ears-warn" onClick={() => setOutputs(true)}>
+          🎧 {t[`outState_${pl.out.state}`]}
+        </button>
+      )}
 
       <div className="live-grid">
         <div className="live-main">
@@ -1080,6 +1090,9 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
                         <option value="snare">{t.soundSnare}</option>
                         <option value="sticks">{t.soundSticks}</option>
                       </select>
+                      <button className={`icon ${pl && pl.out.setup.mode !== "same" ? "on" : ""}`} title={t.outTitle} aria-label={t.outTitle} onClick={(e) => (e.preventDefault(), e.currentTarget.blur(), setOutputs(true))}>
+                        🎧
+                      </button>
                     </label>
                     <TempoSongBox song={song} grid={grid} busy={!!loading} onCommit={(v) => editSong(song.pid, (s) => ({ ...s, bpm: Math.abs(v - grid.bpm) < 0.05 ? null : v }))} t={t} />
                     {!stage && (
@@ -1480,7 +1493,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
 
               <div className={`card live-mix ${stage ? "compact" : ""}`} style={adv && rack && !stage ? { display: "none" } : undefined}>
                 {stems.map((st) => {
-                  const l = song.mix[st] ?? { volume: 1, mute: false, solo: false };
+                  const l: StemLevel = song.mix[st] ?? { volume: 1, mute: false, solo: false };
                   const on = pl?.audible(st) ?? true;
                   return (
                     <div key={st} className={`mix-strip ${on ? "" : "silent"}`} style={{ ["--stem-color" as string]: stemColor(proj, st) }}>
@@ -1495,6 +1508,11 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
                         <button className={`icon ${l.solo ? "on" : ""}`} onClick={() => setMix(st, { solo: !l.solo })} title={t.solo} aria-pressed={l.solo}>
                           S
                         </button>
+                        {pl && pl.out.setup.mode !== "same" && (
+                          <button className={`icon ${l.ears ? "on" : ""}`} title={t.earsOnly} aria-label={`${t.earsOnly} (${stemLabel(proj, st, t)})`} aria-pressed={!!l.ears} onClick={() => setMix(st, { ears: !l.ears })}>
+                            🎧
+                          </button>
+                        )}
                         {hasNotes(st, proj.stems.find((x) => x.id === st)?.label ?? "") && (
                           <button
                             className={`icon ${notesOpen === st ? "on" : ""}`}
@@ -1706,6 +1724,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
           }}
         />
       )}
+      {outputs && pl && <OutputsDialog player={pl} onClose={() => setOutputs(false)} />}
       {pedals && <ControlsDialog onClose={() => setPedals(false)} />}
       {exporting && pl && song && proj && <ArrangementExport player={pl} song={song} project={proj} name={arrName} onClose={() => setExporting(false)} />}
       {ask && (

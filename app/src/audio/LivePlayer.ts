@@ -1,3 +1,5 @@
+import { Outputs } from "./outputs";
+
 // Project mode player: one song at a time, every stem in sync, with a chain of
 // numbered loops played in order.
 //
@@ -59,6 +61,8 @@ export interface StemLevel {
   volume: number;
   mute: boolean;
   solo: boolean;
+  /** only in the band's earphones (a guide), not for the audience */
+  ears?: boolean;
 }
 
 interface Span {
@@ -89,8 +93,12 @@ const EDGE = 0.004; // s of fade at each jump, so cuts don't click
 
 export class LivePlayer {
   ctx: AudioContext;
-  private master: GainNode;
+  /** the two ways out: the audience's and the band's earphones */
+  readonly out: Outputs;
+  /** pause and end fades, for both */
+  private fade: ConstantSourceNode;
   private fadeGain: GainNode;
+  private guideGain: GainNode;
   private metroGain: GainNode;
   private channels = new Map<string, Channel>();
   duration = 0;
@@ -135,12 +143,19 @@ export class LivePlayer {
 
   constructor() {
     this.ctx = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
-    this.master = this.ctx.createGain();
+    this.out = new Outputs(this.ctx);
+    this.fade = this.ctx.createConstantSource();
+    this.fade.start();
     this.fadeGain = this.ctx.createGain();
-    this.fadeGain.connect(this.master);
-    this.master.connect(this.ctx.destination);
+    this.fadeGain.connect(this.out.music);
+    this.guideGain = this.ctx.createGain();
+    this.guideGain.connect(this.out.ears);
+    for (const g of [this.fadeGain, this.guideGain]) {
+      g.gain.value = 0;
+      this.fade.connect(g.gain);
+    }
     this.metroGain = this.ctx.createGain();
-    this.metroGain.connect(this.ctx.destination);
+    this.metroGain.connect(this.out.ears);
   }
 
   // ---- song ---------------------------------------------------------------
@@ -153,7 +168,7 @@ export class LivePlayer {
     this.duration = 0;
     for (const [id, buffer] of Object.entries(buffers)) {
       const gain = this.ctx.createGain();
-      gain.connect(this.fadeGain);
+      gain.connect(levels[id]?.ears ? this.guideGain : this.fadeGain);
       this.channels.set(id, { buffer, gain, base: gains[id] ?? 1, level: levels[id] ?? { volume: 1, mute: false, solo: false } });
       this.duration = Math.max(this.duration, buffer.duration);
     }
@@ -185,7 +200,7 @@ export class LivePlayer {
       } else {
         // a stem the song didn't have: it was split further, or the other split is used
         const gain = this.ctx.createGain();
-        gain.connect(this.fadeGain);
+        gain.connect(levels[id]?.ears ? this.guideGain : this.fadeGain);
         this.channels.set(id, { buffer, gain, base: gains[id] ?? 1, level: levels[id] ?? { volume: 1, mute: false, solo: false } });
       }
       this.duration = Math.max(this.duration, buffer.duration);
@@ -213,6 +228,10 @@ export class LivePlayer {
   setLevel(id: string, level: StemLevel) {
     const ch = this.channels.get(id);
     if (!ch) return;
+    if (!!level.ears !== !!ch.level.ears) {
+      ch.gain.disconnect();
+      ch.gain.connect(level.ears ? this.guideGain : this.fadeGain);
+    }
     ch.level = { ...level };
     this.applyLevels();
   }
@@ -323,8 +342,8 @@ export class LivePlayer {
       if (!this.arrangement || (from !== undefined && Math.abs(from - this.paused) > 0.001)) this.passes = 0;
       this.cueing = false;
     }
-    this.fadeGain.gain.cancelScheduledValues(this.ctx.currentTime);
-    this.fadeGain.gain.setValueAtTime(1, this.ctx.currentTime);
+    this.fade.offset.cancelScheduledValues(this.ctx.currentTime);
+    this.fade.offset.setValueAtTime(1, this.ctx.currentTime);
     let at = this.ctx.currentTime + 0.05;
     this.countTimes = [];
     if (allowCountIn && this.countIn > 0 && this.metro.period > 0) {
@@ -372,7 +391,7 @@ export class LivePlayer {
     const at = this.nextBarTime();
     const span = this.spanAt(at - 1e-4);
     const pos = span ? span.from + (at - span.at) : this.position();
-    const g = this.fadeGain.gain;
+    const g = this.fade.offset;
     const fadeFrom = Math.max(this.ctx.currentTime, at - 0.03);
     g.cancelScheduledValues(this.ctx.currentTime);
     g.setValueAtTime(1, fadeFrom);
@@ -407,7 +426,7 @@ export class LivePlayer {
     this.pauseTimer = null;
     if (this.pauseAt === null) return;
     this.pauseAt = null;
-    const g = this.fadeGain.gain;
+    const g = this.fade.offset;
     g.cancelScheduledValues(this.ctx.currentTime);
     g.setValueAtTime(1, this.ctx.currentTime);
     this.onChange?.();
@@ -831,7 +850,7 @@ export class LivePlayer {
   }
 
   private startFade(at: number, seconds: number) {
-    const g = this.fadeGain.gain;
+    const g = this.fade.offset;
     g.cancelScheduledValues(at);
     g.setValueAtTime(1, at);
     g.linearRampToValueAtTime(0.0001, at + seconds);
@@ -873,14 +892,14 @@ export class LivePlayer {
   // ---- export -----------------------------------------------------------------
 
   /** The arrangement as one 32-bit float WAV, as it plays: order, repeats, levels, mutes
-   *  and drawn lines (no clicks). A block on hold plays `holds` times. Rendered block by
+   *  and drawn lines, without the clicks and what only the band's earphones get. A block on hold plays `holds` times. Rendered block by
    *  block, so a long song needs little memory, and playback is left alone.
    *  Null if `cancelled` says so. `peak` can be over 1: the caller turns it down. */
   async renderArrangement(holds: number, onProgress: (done: number) => void, cancelled: () => boolean): Promise<{ wav: Blob; peak: number; seconds: number } | null> {
     const rate = this.ctx.sampleRate;
     const blocks = (this.arrangement ?? []).map((b) => ({ ...b, times: (b.repeats ?? 1) > 0 ? (b.repeats ?? 1) : Math.max(1, holds) }));
     // levels as they are now, so a fader moved during the export doesn't change half of it
-    const stems = [...this.channels].filter(([id]) => this.audible(id)).map(([id, ch]) => ({ id, buffer: ch.buffer, gain: ch.level.volume * ch.base }));
+    const stems = [...this.channels].filter(([id, ch]) => this.audible(id) && !(ch.level.ears && this.out.setup.mode !== "same")).map(([id, ch]) => ({ id, buffer: ch.buffer, gain: ch.level.volume * ch.base }));
     const parts: BlobPart[] = [];
     let frames = 0;
     let time = 0; // exact end of what is written: rounding never adds up
@@ -1066,6 +1085,7 @@ export class LivePlayer {
 
   dispose() {
     this.stop();
+    this.out.close();
     this.ctx.close();
   }
 }

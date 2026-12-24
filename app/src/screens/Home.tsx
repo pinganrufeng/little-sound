@@ -4,8 +4,9 @@ import Confirm from "../components/Confirm";
 import { api, isSupported, isTauri, onNativeDrop, pickFiles, type ImportItem, type Job } from "../api";
 import Waveform from "../components/Waveform";
 import OwnStemsDialog from "../components/OwnStemsDialog";
-import { formatEta, formatTime, type Strings } from "../i18n";
+import { formatEta, formatTime, roughTime, type Strings } from "../i18n";
 
+const SPLITTER_KEY = "littlesound.splitter";
 const ACTIVE = ["queued", "decoding", "separating", "saving"];
 
 export default function Home() {
@@ -16,6 +17,15 @@ export default function Home() {
   const input = useRef<HTMLInputElement>(null);
   const [own, setOwn] = useState(false); // "Import my stems" dialog
   const ownDrop = useRef<((paths: string[]) => void) | null>(null);
+
+  // straight to the cleaner split: only when its model is loaded
+  const clean = health?.models.clean;
+  const [wantClean, setWantClean] = useState(() => localStorage.getItem(SPLITTER_KEY) === "clean");
+  const useClean = wantClean && clean?.state === "ready";
+  const pickSplitter = (c: boolean) => {
+    localStorage.setItem(SPLITTER_KEY, c ? "clean" : "first");
+    setWantClean(c);
+  };
 
   const addFiles = async (files: (File | string)[]) => {
     for (const f of files) {
@@ -43,7 +53,11 @@ export default function Home() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async (item: ImportItem) => {
-    await api.startJob(item.id, item.name);
+    try {
+      await api.startJob(item.id, item.name, useClean ? "clean" : "first");
+    } catch (e) {
+      return setErrors((er) => [...er, `${item.name}: ${(e as Error).message}`]);
+    }
     setPending((p) => p.filter((x) => x.id !== item.id));
     refreshJobs();
   };
@@ -148,6 +162,20 @@ export default function Home() {
               </button>
             )}
           </div>
+          {clean?.state === "ready" && pending.length > 0 && (
+            <div className="row splitter-pick">
+              <span className="muted">{t.splitWith}</span>
+              <div className="seg" role="group" aria-label={t.splitWith}>
+                <button className={useClean ? "" : "on"} aria-pressed={!useClean} onClick={() => pickSplitter(false)}>
+                  {t.splitterNormal}
+                </button>
+                <button className={useClean ? "on" : ""} aria-pressed={useClean} onClick={() => pickSplitter(true)}>
+                  ✨ {t.splitterClean}
+                </button>
+              </div>
+              <span className="muted small">{useClean ? t.splitterCleanHelp.replace("{time}", roughTime(clean.speed * pending.reduce((n, p) => n + p.info.duration, 0), lang)) : t.splitterNormalHelp}</span>
+            </div>
+          )}
           {reading.map((n) => (
             <div key={n} className="qitem card">
               <div className="muted">♪</div>
@@ -241,7 +269,7 @@ function JobRow({ job, t, lang, onOpen, onCancel, onRetry }: { job: Job; t: Stri
       <div>
         <div className="row">
           <b>{job.name}</b>
-          {job.kind !== "split" && <span className="muted">· {job.kind === "clean" ? t.splitClean : t.splitInstrumental}</span>}
+          {(job.kind !== "split" || job.split === "clean") && <span className="muted">· {job.kind === "instruments" ? t.splitInstrumental : t.splitClean}</span>}
           <span className={job.state === "error" ? "error-text" : "muted"}>· {label}</span>
           {active && job.state !== "queued" && <span className="muted">· {Math.round(job.progress * 100)}%</span>}
           {active && job.eta != null && job.state !== "queued" && <span className="muted">· {formatEta(job.eta, t, lang)}</span>}

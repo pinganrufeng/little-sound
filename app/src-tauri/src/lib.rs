@@ -148,6 +148,7 @@ fn stop_engine(app: &tauri::AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init()) // stems dragged out of the window, into a DAW
         .manage(Engine::default())
         .invoke_handler(tauri::generate_handler![engine_info, restart_engine])
         .setup(|app| {

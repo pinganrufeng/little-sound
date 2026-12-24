@@ -74,7 +74,7 @@ export default function History() {
                 <span>
                   <b>{p.key ?? "–"}</b>
                 </span>
-                {p.status === "error" && <span className="error-text">{t.error}</span>}
+                {p.status === "error" && <span className="error-text">{p.error === "interrupted" ? t.interrupted : t.error}</span>}
               </div>
               <div className="actions">
                 {p.status === "error" ? (

@@ -1,6 +1,7 @@
 """Single-stem downloads and "Download all" (folder or ZIP)."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
@@ -112,3 +113,46 @@ def export(lib: Library, project_id: str, items: list[dict], mode: str, lang: st
         shutil.rmtree(work, ignore_errors=True)
         return {"paths": [zpath], "folder": dest_root}
     return {"paths": written, "folder": work}
+
+
+def for_drag(lib: Library, project_id: str, stems: list[str], lang: str = "en", bpm: float | None = None, semitones: float = 0.0) -> dict:
+    """Stems as files another program can keep using, so they go in the output folder and
+    not in a cache. A stem that was already made this way is used again, not made twice."""
+    project = lib.get(project_id)
+    fmt = dict(lib.settings()["export"])
+    if fmt.get("format") not in ("wav", "aiff", "flac"):
+        fmt.update(format="wav", bit_depth=24)  # MP3 and AAC add a little silence at the start: never in time
+    if bpm and project.get("bpm") and abs(float(bpm) - float(project["bpm"])) < 1e-6:
+        bpm = None
+    index = lib.path(project_id, "drag.json")
+    made = {}
+    if os.path.exists(index):
+        with open(index, encoding="utf-8") as f:
+            made = json.load(f)
+    dest_root = lib.settings()["output_dir"]
+
+    def key(stem: str) -> str:
+        st = os.stat(lib.stem_path(project_id, stem))
+        return json.dumps([stem, lib.split_of(project), st.st_size, st.st_mtime_ns, project["name"], project.get("bpm"), project.get("key"), bpm,
+                           semitones, fmt["format"], fmt.get("bit_depth"), fmt.get("sample_rate"), lang, dest_root], ensure_ascii=False)
+
+    def ready(stem: str) -> str | None:
+        path, size, mtime = made.get(key(stem)) or (None, 0, 0)
+        if not path or not os.path.exists(path):
+            return None
+        st = os.stat(path)
+        return path if (st.st_size, st.st_mtime_ns) == (size, mtime) else None  # changed since: leave that file alone
+
+    known = {s["id"] for s in project.get("stems", [])}
+    for s in stems:
+        if s not in known:
+            raise ValueError(f"Unknown stem {s}")
+    missing = [s for s in stems if not ready(s)]
+    if missing:
+        out = export(lib, project_id, [{**fmt, "stem": s} for s in missing], "folder", lang, bpm=bpm, semitones=semitones)
+        for s, path in zip(missing, out["paths"]):
+            st = os.stat(path)
+            made[key(s)] = [path, st.st_size, st.st_mtime_ns]
+        lib._write_json(index, made)
+    paths = [ready(s) for s in stems]
+    return {"paths": paths, "folder": os.path.dirname(paths[0])}

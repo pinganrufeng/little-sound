@@ -35,6 +35,7 @@ class PathIn(BaseModel):
 class JobIn(BaseModel):
     import_id: str
     name: str | None = None
+    split: str = "first"  # first | clean (straight to the cleaner split)
 
 
 class RenameIn(BaseModel):
@@ -80,6 +81,17 @@ class ShiftIn(BaseModel):
 
 class SplitIn(BaseModel):
     use: str  # first | clean
+
+
+class ArrangeIn(BaseModel):
+    song: dict
+
+
+class DragIn(BaseModel):
+    stems: list[str]
+    bpm: float | None = None
+    semitones: float = 0.0
+    lang: str = "en"
 
 
 class HeardIn(BaseModel):
@@ -186,15 +198,17 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     # ---- jobs ------------------------------------------------------------
     @app.post("/api/jobs", dependencies=[api])
     def start_job(body: JobIn):
+        split = jobs.check_split(body.split)
         item = imports.pop(body.import_id)
         name = (body.name or item["name"]).strip() or item["name"]
         project = lib.new_project(name, item["path"], item["info"], {"bpm": item["bpm"], "key": item["key"], "bpm_version": item.get("bpm_version", 1)}, item["file"])
         if item["path"].startswith(lib.incoming_dir):
             os.remove(item["path"])
         project["thumbnail"] = item["thumbnail"]
+        project["split"] = split
         lib.save(project)
         src = lib.source_path(project["id"])
-        return jobs.submit(project["id"], name, src, item["info"]["duration"]).to_dict()
+        return jobs.submit(project["id"], name, src, item["info"]["duration"], split=split).to_dict()
 
     @app.post("/api/projects/{pid}/retry", dependencies=[api])
     def retry_project(pid: str):
@@ -207,12 +221,13 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         src = lib.source_path(pid)
         if not src:
             raise ValueError("The original song is no longer saved. Add it again.")
+        split = jobs.check_split(lib.split_of(project))
         for jid in [j.id for j in jobs.jobs.values() if j.project_id == pid]:
             jobs.jobs.pop(jid)
         project["status"] = "processing"
         project.pop("error", None)
         lib.save(project)
-        return jobs.submit(pid, project["name"], src, project["info"]["duration"]).to_dict()
+        return jobs.submit(pid, project["name"], src, project["info"]["duration"], split=split).to_dict()
 
     @app.get("/api/jobs", dependencies=[api])
     def list_jobs():
@@ -380,6 +395,15 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             raise KeyError(f"{stem} block {idx}")
         return FileResponse(p, media_type="audio/wav")
 
+    # ---- the song page's own sections and arrangement (sets in Project mode have theirs) ----
+    @app.get("/api/projects/{pid}/arrange", dependencies=[api])
+    def get_arrange(pid: str):
+        return {"song": lib.arrangement(pid)}
+
+    @app.put("/api/projects/{pid}/arrange", dependencies=[api])
+    def put_arrange(pid: str, body: ArrangeIn):
+        return {"song": lib.save_arrangement(pid, body.song)}
+
     @app.patch("/api/projects/{pid}", dependencies=[api])
     def rename_project(pid: str, body: RenameIn):
         return lib.rename(pid, body.name)
@@ -400,6 +424,16 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
         if body.mode not in ("folder", "zip"):
             raise ValueError("mode must be folder or zip")
         return exporter.export(lib, pid, body.items, body.mode, body.lang, body.dest, bpm=body.bpm, semitones=body.semitones)
+
+    drag_lock = threading.Lock()
+
+    @app.post("/api/projects/{pid}/drag", dependencies=[api])
+    def drag_files(pid: str, body: DragIn):
+        """Stems as files, ready to be dragged into another program."""
+        if not body.stems:
+            raise ValueError("Pick at least one stem.")
+        with drag_lock:  # a second press waits for the first one's files instead of making them twice
+            return exporter.for_drag(lib, pid, body.stems, body.lang, body.bpm, body.semitones)
 
     @app.post("/api/projects/{pid}/export-arrangement", dependencies=[api])
     def export_arrangement(pid: str, file: UploadFile = File(...), options: str = Form("{}")):

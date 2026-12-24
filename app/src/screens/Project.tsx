@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
-import { api, audioUrl, liveUrl, playStems, stemColor, stemLabel, type Project } from "../api";
+import { api, audioUrl, canDragOut, liveUrl, playStems, stemColor, stemLabel, type LiveSong, type Project } from "../api";
 
 const STEMS = ["vocals", "drums", "bass", "instrumental"];
 import { Mixer, type StemState } from "../audio/Mixer";
 import Waveform from "../components/Waveform";
 import { DownloadAllDialog, DownloadDialog } from "../components/ExportDialogs";
-import { formatTime } from "../i18n";
+import { formatEta, formatTime } from "../i18n";
 import TempoBox from "../components/TempoBox";
 import ShiftPanel from "../components/ShiftPanel";
 import Confirm from "../components/Confirm";
 import CleanSplit from "../components/CleanSplit";
+import DragOut from "../components/DragOut";
+import { PLAY_STARTED, SetView, type SoloControls } from "./Live";
 import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 
 const METRO_KEY = "littlesound.metronome";
 const CHORDS_KEY = "littlesound.chords";
 
 export default function ProjectView({ id, active = true }: { id: string; active?: boolean }) {
-  const { t, go, jobs, setNowPlaying, player, health, refreshJobs } = useApp();
+  const { t, lang, go, jobs, setNowPlaying, player, health, refreshJobs } = useApp();
   const [project, setProject] = useState<Project | null>(null);
   const [peaks, setPeaks] = useState<Record<string, number[]>>({});
   const [loaded, setLoaded] = useState(false);
@@ -47,6 +49,14 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   const blocksLoaded = useRef(0);
   // what to keep when switching from the live split to the finished one
   const carry = useRef<{ pos: number; playing: boolean; states: Record<string, StemState> } | null>(null);
+  // two views of the song: the mix, and its sections and arrangement (Project mode's editor).
+  // Only the open one keeps its audio in memory.
+  const [tab, setTab] = useState<"mix" | "arrange">("mix");
+  const mixing = tab === "mix";
+  const solo = useRef<SoloControls | null>(null);
+  const soloFirst = useRef<Partial<LiveSong>>({});
+  const [soloPlaying, setSoloPlaying] = useState(false);
+  const wantTempo = useRef<number | null>(null); // the mix's tempo, to go back to after arranging
   const live = project?.status === "processing";
   const job = jobs.find((j) => j.project_id === id && j.state !== "cancelled" && j.kind === "split");
   const cleanJob = jobs.filter((j) => j.project_id === id && j.kind === "clean" && j.state !== "cancelled").pop(); // the latest one
@@ -78,7 +88,32 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     return () => window.removeEventListener("song-changed", on);
   });
 
+  const openTab = (to: "mix" | "arrange") => {
+    const m = mixer.current;
+    if (to === tab) return;
+    if (to === "arrange" && m) {
+      const now = Object.fromEntries(m.ids.map((s) => [s, m.state(s)]));
+      const changed = !!grid && Math.abs(applied - grid.bpm) > 1e-6;
+      carry.current = { pos: changed ? (m.position() * applied) / grid!.bpm : m.position(), playing: false, states: now };
+      wantTempo.current = changed ? applied : null;
+      soloFirst.current = {
+        bpm: changed ? applied : null,
+        mix: Object.fromEntries(Object.entries(now).map(([s, { volume, mute, solo }]) => [s, { volume, mute, solo }])),
+      };
+    }
+    setNotesOpen(null);
+    setSoloPlaying(false);
+    setTab(to);
+  };
+
   useEffect(() => {
+    if (!mixing) {
+      mixer.current = null;
+      setLoaded(false);
+      setPlaying(false);
+      api.project(id).then(setProject, (e) => setErr((e as Error).message));
+      return;
+    }
     const m = new Mixer();
     mixer.current = m;
     blocksLoaded.current = 0;
@@ -113,7 +148,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
       }
     })();
     return () => m.dispose();
-  }, [id, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, version, mixing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // load each new block of a split that is still running
   useEffect(() => {
@@ -172,6 +207,16 @@ export default function ProjectView({ id, active = true }: { id: string; active?
     m.setMetronome(metroOn, applied, (grid.offset * grid.bpm) / applied);
   }, [metroOn, grid, applied, loaded]);
 
+  // back from arranging: the mix returns to the tempo it had
+  useEffect(() => {
+    const w = wantTempo.current;
+    if (!w || !loaded || !grid || Math.abs(applied - grid.bpm) > 1e-6) return;
+    wantTempo.current = null;
+    if (Math.abs(w - applied) < 1e-6) return;
+    setTempo(w);
+    commitTempo(w);
+  }, [grid, applied, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const commitTempo = async (v: number) => {
     const m = mixer.current;
     if (!m || !grid || !project || Math.abs(v - applied) < 1e-6) return;
@@ -209,7 +254,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   // space bar plays and pauses
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (active && e.code === "Space" && !(e.target instanceof HTMLInputElement) && !download && !downloadAll) {
+      if (active && mixing && e.code === "Space" && !(e.target instanceof HTMLInputElement) && !download && !downloadAll) {
         e.preventDefault();
         toggle();
       }
@@ -226,10 +271,19 @@ export default function ProjectView({ id, active = true }: { id: string; active?
       setPlaying(false);
     } else {
       setWaiting(false);
+      window.dispatchEvent(new CustomEvent(PLAY_STARTED, { detail: m })); // one thing plays at a time
       await m.play();
       setPlaying(true);
     }
   };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const m = mixer.current;
+      if (m?.playing && (e as CustomEvent).detail !== m) m.pause(), setPlaying(false);
+    };
+    window.addEventListener(PLAY_STARTED, on);
+    return () => window.removeEventListener(PLAY_STARTED, on);
+  }, []);
 
   const set = (stem: string, patch: Partial<StemState>) => {
     const m = mixer.current!;
@@ -244,14 +298,16 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   };
 
   // let the mini player show and control this song while you are on other screens
-  player.current = {
-    toggle,
-    position: () => mixer.current?.position() ?? 0,
-    duration: () => (project ? (live ? project.info.duration : mixer.current?.duration || project.info.duration) : 0),
-  };
+  player.current = mixing
+    ? {
+        toggle,
+        position: () => mixer.current?.position() ?? 0,
+        duration: () => (project ? (live ? project.info.duration : mixer.current?.duration || project.info.duration) : 0),
+      }
+    : { toggle: () => solo.current?.toggle(), position: () => solo.current?.position() ?? 0, duration: () => solo.current?.duration() ?? 0 };
   useEffect(() => {
-    if (project && loaded) setNowPlaying({ id, name: project.name, playing });
-  }, [id, project?.name, loaded, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (project && (loaded || !mixing)) setNowPlaying({ id, name: project.name, playing: mixing ? playing : soloPlaying });
+  }, [id, project?.name, loaded, playing, mixing, soloPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(
     () => () => {
       setNowPlaying((n) => (n?.id === id ? null : n));
@@ -292,6 +348,17 @@ export default function ProjectView({ id, active = true }: { id: string; active?
         <button className="ghost" onClick={() => go({ name: "home" })}>
           ← {t.back}
         </button>
+        <div className="spacer" />
+        {project.status === "done" && (
+          <div className="seg song-tabs" role="group" aria-label={t.songViews}>
+            <button className={mixing ? "on" : ""} aria-pressed={mixing} onClick={() => openTab("mix")}>
+              {t.tabMix}
+            </button>
+            <button className={mixing ? "" : "on"} aria-pressed={!mixing} disabled={mixing && !loaded} title={t.arrangeHelp} onClick={() => openTab("arrange")}>
+              ▤ {t.tabArrange}
+            </button>
+          </div>
+        )}
       </div>
       <h1>{project.name}</h1>
       <div className="facts muted">
@@ -329,7 +396,8 @@ export default function ProjectView({ id, active = true }: { id: string; active?
           ) : (
             <>
               <span className="muted">
-                {t.listenWhile} · {job ? Math.round(job.progress * 100) : 0}%
+                {job?.split === "clean" ? t.cleanWorking : t.listenWhile} · {job ? Math.round(job.progress * 100) : 0}%
+                {job?.split === "clean" && job.eta != null && ` · ${formatEta(job.eta, t, lang)}`}
                 {waiting && ` · ${t.waitingMore}`}
               </span>
               <div className="spacer" />
@@ -337,9 +405,20 @@ export default function ProjectView({ id, active = true }: { id: string; active?
           )}
         </div>
       )}
-      {project.status === "error" || (live && !loaded) ? (
+      {!mixing && project.status === "done" ? (
+        <>
+          {project.kind !== "own" && <CleanSplit project={project} job={cleanJob} onStop={setCancelAsk} />}
+          <SetView
+            id={id}
+            active={active && !cancelAsk}
+            onClose={() => openTab("mix")}
+            onGone={() => openTab("mix")}
+            solo={{ first: soloFirst.current, controls: solo, onPlaying: setSoloPlaying }}
+          />
+        </>
+      ) : project.status === "error" || (live && !loaded) ? (
         <div className="card" style={{ padding: 18, marginTop: 16 }}>
-          {project.status === "error" ? <span className="error-text">{project.error}</span> : <span className="muted">{t.separating}…</span>}
+          {project.status === "error" ? <ErrorBox project={project} onRetried={() => (refreshJobs(), setVersion((v) => v + 1))} /> : <span className="muted">{t.separating}…</span>}
         </div>
       ) : (
         <>
@@ -393,6 +472,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
             >
               {t.hearChords}
             </button>
+            {!live && <DragOut project={project} stems={playStems(project)} bpm={tempoChanged ? applied : null} label={t.dragAll} />}
             <button className="primary" disabled={live} onClick={() => setDownloadAll(true)}>
               ⬇ {t.downloadAll}
             </button>
@@ -461,6 +541,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                           ⇆
                         </button>
                       )}
+                      {!live && <DragOut project={project} stems={[stem]} bpm={tempoChanged ? applied : null} />}
                       <button className="icon" disabled={live} onClick={() => setDownload(stem)} title={t.download} aria-label={t.download}>
                         ⬇
                       </button>
@@ -513,12 +594,26 @@ export default function ProjectView({ id, active = true }: { id: string; active?
             })}
           </div>
           <div className="muted" style={{ fontSize: 12, marginTop: 14 }}>
-            {t.dragHint}
+            {canDragOut() ? t.dragOutHint : t.dragHint}
           </div>
         </>
       )}
       {download && project && <DownloadDialog project={project} stem={download} bpm={tempoChanged ? applied : undefined} onClose={() => setDownload(null)} />}
       {downloadAll && project && <DownloadAllDialog project={project} bpm={tempoChanged ? applied : undefined} onClose={() => setDownloadAll(false)} />}
+    </div>
+  );
+}
+
+function ErrorBox({ project, onRetried }: { project: Project; onRetried: () => void }) {
+  const { t } = useApp();
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="row">
+      <span className="error-text">{err ?? (project.error === "interrupted" ? t.interrupted : project.error)}</span>
+      <div className="spacer" />
+      <button className="primary" onClick={() => api.retry(project.id).then(onRetried, (e: Error) => setErr(e.message))}>
+        ↻ {t.retry}
+      </button>
     </div>
   );
 }

@@ -1951,3 +1951,48 @@ button.icon.on-soft {
 .clean-split .small {
   font-size: 12px;
 }
+
+/* which splitter makes the new songs */
+.splitter-pick {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.small {
+  font-size: 12px;
+}
+
+/* Project mode's editor on a song's own page */
+.live.solo {
+  margin-top: 12px;
+}
+.live.solo .live-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.live.solo .live-head .small {
+  max-width: 70ch;
+}
+
+/* the handle that drags stems out of the window */
+.drag-out {
+  cursor: grab;
+  touch-action: none;
+}
+.drag-out:active {
+  cursor: grabbing;
+}
+.drag-out.ready {
+  border-color: var(--stem-color, var(--accent));
+  color: var(--stem-color, var(--accent));
+}
+.drag-out.failed {
+  border-color: var(--danger, #ff6b81);
+}
+.drag-out .spin {
+  display: inline-block;
+  animation: drag-spin 1s linear infinite;
+}
+@keyframes drag-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

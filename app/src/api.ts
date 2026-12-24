@@ -89,6 +89,8 @@ export interface ImportItem {
 export interface Job {
   id: string;
   kind: "split" | "instruments" | "clean";
+  /** a new song: the splitter that makes it */
+  split: "first" | "clean";
   project_id: string;
   name: string;
   state: "queued" | "decoding" | "separating" | "saving" | "done" | "error" | "cancelled";
@@ -320,7 +322,7 @@ export const api = {
     return req<ImportItem>("POST", "/api/import/upload", fd);
   },
   importPath: (path: string) => req<ImportItem>("POST", "/api/import/path", { path }),
-  startJob: (import_id: string, name?: string) => req<Job>("POST", "/api/jobs", { import_id, name }),
+  startJob: (import_id: string, name?: string, split: "first" | "clean" = "first") => req<Job>("POST", "/api/jobs", { import_id, name, split }),
   jobs: () => req<Job[]>("GET", "/api/jobs"),
   retry: (projectId: string) => req<Job>("POST", `/api/projects/${projectId}/retry`),
   cancelJob: (id: string) => req<Job>("DELETE", `/api/jobs/${id}`),
@@ -369,6 +371,12 @@ export const api = {
   liveGet: (id: string) => req<LiveSet>("GET", `/api/live/${id}`),
   liveSave: (doc: LiveSet) => req<LiveSet>("PUT", `/api/live/${doc.id}`, doc),
   liveDelete: (id: string) => req<{ ok: boolean }>("DELETE", `/api/live/${id}`),
+  /** the song page's own sections, arrangements, tempo and levels (null: none made yet) */
+  arrange: (id: string) => req<{ song: LiveSong | null }>("GET", `/api/projects/${id}/arrange`),
+  saveArrange: (id: string, song: LiveSong) => req<{ song: LiveSong }>("PUT", `/api/projects/${id}/arrange`, { song }),
+  /** stems as files, for dragging into another program */
+  dragFiles: (id: string, stems: string[], bpm: number | null, semitones: number, lang: string) =>
+    req<{ paths: string[]; folder: string }>("POST", `/api/projects/${id}/drag`, { stems, bpm, semitones, lang }),
   reveal: (path: string) => req<{ ok: boolean }>("POST", "/api/reveal", { path }),
   storage: () => req<Storage>("GET", "/api/storage"),
   clearCache: () => req<Storage>("POST", "/api/storage/clear-cache"),
@@ -418,6 +426,19 @@ export async function onNativeDrop(cb: (paths: string[]) => void, hover: (on: bo
       cb(p.paths);
     }
   });
+}
+
+type DragTest = (paths: string[]) => void;
+const dragTest = () => (import.meta.env.DEV ? (window as unknown as { __dragOut?: DragTest }).__dragOut : undefined);
+/** Files can only be dragged out of the desktop app, not out of a browser. */
+export const canDragOut = () => isTauri || !!dragTest();
+
+/** Hand files to the system's drag and drop: they follow the mouse into any program.
+ *  `image`: a PNG data address shown under the mouse. Call it while the button is down. */
+export async function dragOut(paths: string[], image: string): Promise<void> {
+  if (!isTauri) return dragTest()?.(paths);
+  const { invoke, Channel } = await import("@tauri-apps/api/core");
+  await invoke("plugin:drag|start_drag", { item: paths, image, options: { mode: "copy" }, onEvent: new Channel() });
 }
 
 export function isSupported(name: string): boolean {

@@ -22,6 +22,9 @@ from .separators.clean_split import CleanModel
 DEFAULT_SPEED = {"mdx-onnx:cpu": 0.8, "mdx-onnx:gpu": 0.12, "htdemucs:cpu": 1.2, "htdemucs:gpu": 0.12}
 
 
+INTERRUPTED = "interrupted"  # the app was closed before the split finished (the app has the words for it)
+
+
 def default_models_dir() -> str:
     if os.environ.get("LITTLESOUND_MODELS"):
         return os.environ["LITTLESOUND_MODELS"]
@@ -75,9 +78,10 @@ def models_status(settings: dict) -> dict:
 
 
 class Job:
-    def __init__(self, project_id: str, name: str, source: str, duration: float, kind: str = "split"):
+    def __init__(self, project_id: str, name: str, source: str, duration: float, kind: str = "split", split: str = "first"):
         self.id = uuid.uuid4().hex[:10]
         self.kind = kind  # split: a new song | instruments: split its instrumental further | clean: the cleaner split
+        self.split = split  # a new song: which splitter makes it ("first" or "clean")
         self.project_id = project_id
         self.name = name
         self.source = source
@@ -96,7 +100,7 @@ class Job:
 
     def to_dict(self) -> dict:
         return {
-            "id": self.id, "kind": self.kind, "project_id": self.project_id, "name": self.name, "state": self.state,
+            "id": self.id, "kind": self.kind, "split": self.split, "project_id": self.project_id, "name": self.name, "state": self.state,
             "progress": round(self.progress, 4), "eta": None if self.eta is None else round(self.eta),
             "error": self.error, "notice": self.notice,
             "block_seconds": self.block_seconds, "blocks_ready": self.blocks_ready, "backend": self.backend, "duration": self.duration,
@@ -114,10 +118,14 @@ class JobManager:
         for pid in os.listdir(library.projects_dir):  # the app was closed during a cleaner split
             if os.path.isdir(library.path(pid, "clean-work")):
                 self._clear_clean_work(pid)
+        for p in library.list():  # closed during a new song's split: say so, and let it be tried again
+            if p.get("status") == "processing":
+                p.update(status="error", error=INTERRUPTED)
+                library.save(p)
         threading.Thread(target=self._worker, daemon=True).start()
 
-    def submit(self, project_id: str, name: str, source: str, duration: float, kind: str = "split") -> Job:
-        job = Job(project_id, name, source, duration, kind)
+    def submit(self, project_id: str, name: str, source: str, duration: float, kind: str = "split", split: str = "first") -> Job:
+        job = Job(project_id, name, source, duration, kind, split)
         self.jobs[job.id] = job
         self.q.put(job)
         return job
@@ -161,7 +169,7 @@ class JobManager:
             try:
                 if job.kind == "instruments":
                     self._run_instruments(job)
-                elif job.kind == "clean":
+                elif job.kind == "clean" or job.split == "clean":
                     self._run_clean(job)
                 else:
                     self._run(job)
@@ -183,7 +191,7 @@ class JobManager:
                 except KeyError:
                     pass
             finally:
-                if job.kind == "clean":
+                if job.kind == "clean" or job.split == "clean":
                     self._clear_clean_work(job.project_id)
 
     def _clear_clean_work(self, pid: str) -> None:
@@ -370,6 +378,14 @@ class JobManager:
         hq = sp.get("hq:cpu")
         return 1.35 * (hq + sp.get("instruments:cpu", 0.6 * hq)) if hq else 10.0
 
+    def check_split(self, split: str) -> str:
+        """The splitter asked for a new song, if it can be used."""
+        if split not in ("first", "clean"):
+            raise ValueError("split must be first or clean")
+        if split == "clean" and self.clean.status()["state"] != "ready":
+            raise ValueError("Load the cleaner splitter's model in Settings first.")
+        return split
+
     def submit_clean(self, project_id: str) -> Job:
         p = self.lib.get(project_id)
         if p.get("status") != "done":
@@ -442,7 +458,12 @@ class JobManager:
         shutil.rmtree(dest, ignore_errors=True)  # never in use here: the song has no cleaner split yet
         os.replace(os.path.join(work, "stems"), dest)
         self.lib._write_json(self.lib.peaks_path(pid, "clean"), peaks)
-        self.lib.add_split(pid, "clean", stems, gains)
+        if job.kind == "split":  # a new song that goes straight to the cleaner split: its only one
+            p = self.lib.get(pid)
+            p.update(split="clean", stems=stems, stem_gain=gains, status="done", backend=job.backend, length_samples=n)
+            self.lib.save(p)
+        else:
+            self.lib.add_split(pid, "clean", stems, gains)
         if job.duration > 30:
             old = self.lib.settings().get("speed", {}).get("clean:cpu")
             now = took / job.duration

@@ -1,6 +1,6 @@
 // Project mode: a set of split songs for playing live, each with its own tempo,
 // key, loops and stem levels. Songs list on the right; the open song in the middle.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useApp } from "../App";
 import { api, arrOf, audioUrl, mapArrs, playStems, stemColor, stemLabel, withArr, type ArrItem, type LiveSet, type LiveSong, type LiveSummary, type LoopDef, type Project } from "../api";
 import { LivePlayer, type ArrBlock, type ClickSound, type LiveLoop, type StemLevel } from "../audio/LivePlayer";
@@ -11,6 +11,7 @@ import ControlsDialog from "../components/ControlsDialog";
 import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 import { actionFor, keyId, midi, type Action } from "../audio/controls";
 import Confirm from "../components/Confirm";
+import DragOut from "../components/DragOut";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
 import TempoBox from "../components/TempoBox";
 import { formatTime, type Strings } from "../i18n";
@@ -49,6 +50,22 @@ function autoBounds(pk: Record<string, number[]> | undefined, stems: string[], d
     start = Math.max(0, b);
   }
   return { start: start < 0.15 ? 0 : start, end: t1 > duration - 0.3 ? duration : t1 };
+}
+
+/** The player that just started: every other one stops (one thing plays at a time). */
+export const PLAY_STARTED = "play-started";
+
+export interface SoloControls {
+  toggle: () => void;
+  position: () => number;
+  duration: () => number;
+}
+/** The same editor on a song's own page: one song, no set list and no live mode. */
+interface Solo {
+  /** what the song page had when nothing was arranged yet */
+  first: Partial<LiveSong>;
+  controls: MutableRefObject<SoloControls | null>;
+  onPlaying: (on: boolean) => void;
 }
 
 function newSong(pid: string): LiveSong {
@@ -133,8 +150,9 @@ export default function LiveView({ active }: { active: boolean }) {
 
 // ---------------------------------------------------------------------------
 
-function SetView({ id, active, onClose, onGone }: { id: string; active: boolean; onClose: () => void; onGone: () => void }) {
-  const { t, jobs, refreshJobs, health, nowPlaying, player: songPlayer, settings } = useApp();
+/** A set of songs (`id`: the set), or one song's own arrangement (`solo`, `id`: the song). */
+export function SetView({ id, active, onClose, onGone, solo }: { id: string; active: boolean; onClose: () => void; onGone: () => void; solo?: Solo }) {
+  const { t, jobs, refreshJobs, health, settings } = useApp();
   const [doc, setDoc] = useState<LiveSet | null>(null);
   const [projects, setProjects] = useState<Record<string, Project>>({});
   const [err, setErr] = useState<string | null>(null);
@@ -213,13 +231,20 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     if (import.meta.env.DEV) (window as unknown as { __livePlayer: LivePlayer }).__livePlayer = p; // for tests
     p.onChange = () => setTick((x) => x + 1);
     p.onEnded = () => setTick((x) => x + 1);
-    Promise.all([api.liveGet(id), api.projects()])
+    const opening: Promise<[LiveSet, Project[]]> = solo
+      ? Promise.all([api.arrange(id), api.project(id)]).then(([a, p]) => {
+          const song = { ...newSong(id), loopMode: "advanced" as const, ...(a.song ?? solo.first) };
+          return [{ id, name: p.name, created: 0, updated: 0, songs: [song], current: id }, [p]];
+        })
+      : Promise.all([api.liveGet(id), api.projects()]);
+    opening
       .then(([d, ps]) => {
         setProjects(Object.fromEntries(ps.map((x) => [x.id, x])));
         // songs deleted from History since: drop them
         const known = new Set(ps.map((x) => x.id));
         d.songs = d.songs.filter((s) => known.has(s.pid)).map((s) => ({ ...newSong(s.pid), ...s }));
         if (!d.current || !d.songs.some((s) => s.pid === d.current)) d.current = d.songs[0]?.pid ?? null;
+        if (solo) savedDoc.current = d; // opening it is not a change
         setDoc(d);
       })
       .catch((e) => {
@@ -231,13 +256,23 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
 
   // ---- save (shortly after each change) ----
   const saveTimer = useRef<number | null>(null);
+  const savedDoc = useRef<LiveSet | null>(null);
+  const saveNow = () => {
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const d = docRef.current;
+    if (!d || d === savedDoc.current) return;
+    savedDoc.current = d;
+    (solo ? api.saveArrange(id, d.songs[0]) : api.liveSave(d)).catch((e) => setErr(e.message));
+  };
   useEffect(() => {
     if (!doc) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
-      api.liveSave(doc).catch((e) => setErr(e.message));
-    }, 400);
-  }, [doc]);
+    saveTimer.current = window.setTimeout(saveNow, 400);
+  }, [doc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveRef = useRef(saveNow);
+  saveRef.current = saveNow;
+  useEffect(() => () => saveRef.current(), []); // closed right after a change: keep it
 
   /** Change the set. record=false while dragging: one undo step for the whole drag. */
   const edit = useCallback((fn: (d: LiveSet) => LiveSet, record = true) => {
@@ -452,6 +487,18 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
+  useEffect(() => {
+    const on = (e: Event) => {
+      const pl = player.current;
+      if (pl?.playing && (e as CustomEvent).detail !== pl) pl.pause(), setTick((x) => x + 1);
+    };
+    window.addEventListener(PLAY_STARTED, on);
+    return () => window.removeEventListener(PLAY_STARTED, on);
+  }, []);
+  // on the song page: the small player at the bottom shows and controls this one
+  if (solo) solo.controls.current = { toggle: () => void toggle(), position: () => player.current?.position() ?? 0, duration: () => player.current?.duration ?? 0 };
+  useEffect(() => solo?.onPlaying(playing), [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // jobs: splitting an instrumental
   const instJob = song ? jobs.filter((j) => j.project_id === song.pid && j.kind === "instruments" && j.state !== "cancelled").pop() : undefined;
   const instBusy = !!instJob && BUSY.includes(instJob.state);
@@ -479,7 +526,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
       if (stage && grid) pl.pauseAtBar();
       else pl.pause();
     } else {
-      if (nowPlaying?.playing) songPlayer.current?.toggle(); // one thing plays at a time
+      window.dispatchEvent(new CustomEvent(PLAY_STARTED, { detail: pl })); // one thing plays at a time
       let from = pl.position();
       if (!stage && !seeked.current && song) {
         const r = curRatio.current;
@@ -705,8 +752,9 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
     window.setTimeout(() => setPreparing(null), 2500);
   };
 
-  if (err && !doc) return <div className="page error-text">{err}</div>;
-  if (!doc) return <div className="page muted">…</div>;
+  const shell = solo ? "" : "page ";
+  if (err && !doc) return <div className={`${shell}error-text`}>{err}</div>;
+  if (!doc) return <div className={`${shell}muted`}>…</div>;
 
   const pl = player.current;
   const pos = (pl?.position() ?? 0) * curRatio.current; // song seconds
@@ -851,12 +899,16 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
   };
 
   return (
-    <div className={`page live ${stage ? "stage" : ""}`}>
+    <div className={`${shell}live ${stage ? "stage" : ""} ${solo ? "solo" : ""}`}>
       <div className="row live-head">
-        <button className="ghost" onClick={() => (player.current?.stop(), onClose())}>
-          ← {t.back}
-        </button>
-        {renaming ? (
+        {!solo && (
+          <button className="ghost" onClick={() => (player.current?.stop(), onClose())}>
+            ← {t.back}
+          </button>
+        )}
+        {solo ? (
+          <span className="muted small">{t.arrangeHelp}</span>
+        ) : renaming ? (
           <input
             autoFocus
             defaultValue={doc.name}
@@ -875,20 +927,22 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
         <button className="icon" title={`${t.redo} (Ctrl+Y)`} aria-label={t.redo} disabled={!redo.current.length} onClick={doRedo}>
           ↷
         </button>
-        <button title={t.prepareSetHelp} onClick={prepareAll} disabled={!!preparing}>
-          {preparing ? (preparing.done < preparing.total ? `${t.preparing} ${preparing.done}/${preparing.total}` : `✓ ${t.prepared}`) : t.prepareSet}
-        </button>
+        {!solo && (
+          <button title={t.prepareSetHelp} onClick={prepareAll} disabled={!!preparing}>
+            {preparing ? (preparing.done < preparing.total ? `${t.preparing} ${preparing.done}/${preparing.total}` : `✓ ${t.prepared}`) : t.prepareSet}
+          </button>
+        )}
         <button title={t.ctlHelp} onClick={() => setPedals(true)}>
           {t.ctlButton}
         </button>
-        <div className="seg" role="group" aria-label={t.modeLabel}>
+        {!solo && <div className="seg" role="group" aria-label={t.modeLabel}>
           <button className={!stage ? "on" : ""} aria-pressed={!stage} title={t.designModeHelp} onClick={() => setStage(false)}>
             ✎ {t.designMode}
           </button>
           <button className={stage ? "on" : ""} aria-pressed={stage} title={t.liveModeHelp} onClick={() => setStage(true)}>
             ● {t.liveMode}
           </button>
-        </div>
+        </div>}
       </div>
       {err && (
         <div className="error-text" onClick={() => setErr(null)} style={{ cursor: "pointer" }}>
@@ -913,7 +967,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
             <>
               <div className="song-head">
                 <div>
-                  <div className="song-title">{proj.name}</div>
+                  {!solo && <div className="song-title">{proj.name}</div>}
                   <div className="muted facts">
                     <span>
                       {formatTime(pos)} / {formatTime(duration)}
@@ -966,12 +1020,12 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                 <button className="icon" onClick={() => ((seeked.current = true), pl?.seek(pl.startAt), setTick((x) => x + 1))} title={t.stop} aria-label={t.stop}>
                   ⏮
                 </button>
-                <button className="icon" onClick={() => step(-1)} disabled={idx <= 0} title={`${t.prev} (←)`} aria-label={t.prev}>
+                {!solo && <button className="icon" onClick={() => step(-1)} disabled={idx <= 0} title={`${t.prev} (←)`} aria-label={t.prev}>
                   <svg width="16" height="14" viewBox="0 0 16 14" fill="currentColor"><path d="M8 1.5v11L1 7zM15 1.5v11L8 7z" /></svg>
-                </button>
-                <button className="icon" onClick={() => step(1)} disabled={!next} title={`${t.next} (→)`} aria-label={t.next}>
+                </button>}
+                {!solo && <button className="icon" onClick={() => step(1)} disabled={!next} title={`${t.next} (→)`} aria-label={t.next}>
                   <svg width="16" height="14" viewBox="0 0 16 14" fill="currentColor"><path d="M1 1.5v11L8 7zM8 1.5v11L15 7z" /></svg>
-                </button>
+                </button>}
                 {!stage && adv && (
                   <button className={rack ? "on" : ""} onClick={() => setRack(!rack)} title={t.arrangementBtnHelp} aria-pressed={rack}>
                     ▦ {t.arrangementBtn}
@@ -1471,6 +1525,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                             ♪
                           </button>
                         )}
+                        {!stage && <DragOut project={proj} stems={[st]} bpm={song.bpm} semitones={song.semitones} />}
                       </div>
                       {!stage && (
                         <input
@@ -1527,12 +1582,12 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
                   aria-label={t.notes}
                 />
               )}
-              {!stage && <div className="muted shortcuts">{t.shortcuts}</div>}
+              {!stage && <div className="muted shortcuts">{solo ? t.shortcutsSolo : t.shortcuts}</div>}
             </>
           )}
         </div>
 
-        <aside className="setlist card">
+        {!solo && <aside className="setlist card">
           <div className="row">
             <h2 style={{ margin: 0 }}>{t.setList}</h2>
             <span className="muted">{doc.songs.length}/50</span>
@@ -1652,7 +1707,7 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
               );
             })}
           </ol>
-        </aside>
+        </aside>}
       </div>
 
       {adding && (
@@ -1661,10 +1716,12 @@ function SetView({ id, active, onClose, onGone }: { id: string; active: boolean;
           inSet={new Set(doc.songs.map((s) => s.pid))}
           room={50 - doc.songs.length}
           onClose={() => setAdding(false)}
-          onAdd={(pids, ps) => {
-            setProjects((x) => ({ ...x, ...Object.fromEntries(ps.map((p) => [p.id, p])) }));
-            edit((d) => ({ ...d, songs: [...d.songs, ...pids.map(newSong)], current: d.current ?? pids[0] ?? null }));
+          onAdd={async (pids, ps) => {
             setAdding(false);
+            // a song arranged on its own page brings a copy of that along
+            const own = await Promise.all(pids.map((p) => api.arrange(p).then((a) => a.song, () => null)));
+            setProjects((x) => ({ ...x, ...Object.fromEntries(ps.map((p) => [p.id, p])) }));
+            edit((d) => ({ ...d, songs: [...d.songs, ...pids.map((p, i) => ({ ...newSong(p), ...own[i] }))], current: d.current ?? pids[0] ?? null }));
           }}
         />
       )}

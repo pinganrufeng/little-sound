@@ -30,7 +30,7 @@ export default function CleanSplit({ project, job, onStop }: { project: Project;
     if (job?.state === "done" && !project.sets?.clean) api.project(project.id).then(songChanged, () => {});
   }, [job?.id, job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!model) return null;
+  if (!model && now === "first") return null;
   const act = (p: Promise<Project>) => {
     setErr(null);
     setSwitching(true);
@@ -69,8 +69,11 @@ export default function CleanSplit({ project, job, onStop }: { project: Project;
           </button>
         </>
       ) : now === "clean" ? (
-        <b>{t.splitClean}</b>
-      ) : model.state === "ready" ? (
+        <>
+          <b>✨ {t.splitClean}</b>
+          <span className="muted small">{t.splitOnlyClean}</span>
+        </>
+      ) : model?.state === "ready" ? (
         <>
           <button onClick={() => setAsking(true)}>✨ {t.cleanStart}</button>
           <span className="muted small">{t.cleanHelp}</span>
@@ -84,7 +87,7 @@ export default function CleanSplit({ project, job, onStop }: { project: Project;
         </>
       )}
       {(err || job?.state === "error") && <span className="error-text">{err ?? job?.error}</span>}
-      {asking && (
+      {asking && model && (
         <Confirm
           title={t.cleanAskTitle}
           message={t.cleanAsk.replace("{time}", roughTime(model.speed * project.info.duration, lang))}

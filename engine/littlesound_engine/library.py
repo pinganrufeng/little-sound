@@ -12,6 +12,8 @@ Layout of the data folder:
                                     the cleaner split, kept next to the first one. project.json "split"
                                     says which of the two is in use ("stems" and "stem_gain" are that
                                     one's); "sets" holds both lists.
+    projects/<id>/arrange.json      the song page's sections, arrangements, tempo and levels
+    projects/<id>/drag.json         files already made for dragging into another program
     projects/<id>/tempo/            a tempo/key-changed copy for playback (one at a time)
     Songs split before 1.3 have stems/<stem>.wav (32-bit float) and preview/<stem>.wav (16-bit);
     compact() turns those into FLAC.
@@ -219,6 +221,22 @@ class Library:
         if os.path.exists(self.peaks_path(pid, split)):
             os.remove(self.peaks_path(pid, split))
         return p
+
+    # ---- the song page's sections and arrangement ----------------------------
+    def arrangement(self, pid: str) -> dict | None:
+        self.get(pid)
+        p = self.path(pid, "arrange.json")
+        if not os.path.exists(p):
+            return None
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+
+    def save_arrangement(self, pid: str, song: dict) -> dict:
+        self.get(pid)
+        song = {**song, "pid": pid}
+        with self._lock:
+            self._write_json(self.path(pid, "arrange.json"), song)
+        return song
 
     def stem_path(self, pid: str, stem: str) -> str:
         """The stored stem: FLAC, or the 32-bit WAV of a song split before 1.3."""

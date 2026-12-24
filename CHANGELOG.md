@@ -1,18 +1,57 @@
-# Changelog · 更新记录
+# Version history · 更新记录
 
-How 小音 Little Sound got here, version by version: what was wrong or wanted, what
-was tried and measured, and what changed. Every version is also a commit on `main`,
-and GitHub Actions builds its Windows installer.
+This is the story of 小音 Little Sound: what each version changed, and why. The newest is at the top.
 
-Newest first.
+If you only want to know what's new, the table below is enough. Each full entry has the same parts:
+
+- **Why:** what was wrong, or what somebody asked for
+- **What we found:** what we learned while looking into it, with measurements
+- **What changed:** what is different in the app
+- **How it was checked:** what was tested, and what nobody has tried yet
+
+Three words come up often. A *stem* is one part of a song, such as the vocals. *SDR*, in dB, measures how
+clean a split is, and higher is better. The *E7440* is the laptop the app has to run well on, a Dell with
+8 GB of memory and no graphics card.
+
+想快速了解每个版本，看下面的表格就够了。详细记录写的是每次更新的原因、发现、改动和测试。
+
+| Version | Date | In short |
+|---|---|---|
+| [3.0.0](#300--2026-12-24-sixteen-things-at-once) | 2026-12-24 | Faster splits, drums and vocals split further, arranging on the song page, updates inside the app |
+| [2.1.0](#210--2026-12-23-the-cleaner-split-as-an-add-on) | 2026-12-23 | A cleaner guitar and piano split, as an add-on |
+| [2.0.0](#200--2026-12-23-it-shows-what-it-hears) | 2026-12-23 | Click an instrument and see the notes it plays, with the song's chords |
+| [1.9.0](#190--2026-12-23-foot-pedal-and-midi-keyboard) | 2026-12-23 | Control Project mode with a foot pedal or a MIDI keyboard |
+| [1.8.0](#180--2026-12-23-your-arrangement-as-one-file) | 2026-12-23 | Save an arrangement as one audio file |
+| [1.7.0](#170--2026-12-23-arrangements-you-can-trust-on-a-stage) | 2026-12-23 | Pausing no longer loses your place, plus hold, repeats and several arrangements per song |
+| [1.6.0](#160--2026-12-22-sections-arrangement-and-volume-automation-tap-tempo-that-carries-on) | 2026-12-22 | Name the sections of a song, put them in any order, and draw the volume of each stem |
+| [1.5.1](#151--2026-12-22-count-in-at-the-songs-real-speed-hi-hat-snare-or-sticks) | 2026-12-22 | Count-in at the right speed for slow songs, with hi-hat, snare or sticks |
+| [1.5.0](#150--2026-12-21-import-your-own-stems-8-or-16-grid-lines-per-bar) | 2026-12-21 | Make a song from stems you already have |
+| [1.4.5](#145--2026-12-21-move-songs-in-the-set-list-name-your-loops) | 2026-12-21 | Move songs in the set list and name your loops |
+| [1.4.4](#144--2026-12-20-zooming-the-waveform-is-easy-to-find) | 2026-12-20 | Zoom buttons for the waveform |
+| [1.4.3](#143--2026-12-20-live-mode-pauses-on-the-next-bar-line) | 2026-12-20 | A pause on stage waits for the next bar line |
+| [1.4.2](#142--2026-12-20-design-mode-and-live-mode) | 2026-12-20 | Separate Design and Live modes |
+| [1.4.1](#141--2026-12-20-pick-the-next-song-without-stopping-the-music) | 2026-12-20 | Pick the next song without stopping the music |
+| [1.4.0](#140--2026-12-20-songs-start-on-the-first-beat-count-in-into-the-song-clearer-grid) | 2026-12-20 | Songs start on the first beat, with a 4 or 8 beat count-in |
+| [1.3.1](#131--2026-12-20-find-any-song-in-a-project) | 2026-12-20 | Search for a song in a set |
+| [1.3.0](#130--2026-12-20-project-mode-for-playing-live) | 2026-12-20 | Project mode, for playing a whole set live |
+| [1.2.0](#120--2026-12-19-cleaner-instrumental-high-quality-on-4-gb-pcs-metronome-and-tempo) | 2026-12-19 | A cleaner instrumental, a metronome, and tempo changes |
+| [1.1.1](#111--2026-12-19-engine-start-fix) | 2026-12-19 | Fixed the engine not starting on slow PCs |
+| [1.1.0](#110--2026-12-19-high-quality-separation-chain) | 2026-12-19 | Better models, so the stems are cleaner |
+| [1.0.4](#104--2026-12-19-playback-never-stops-on-its-own) | 2026-12-19 | Music keeps playing when you change screens |
+| [1.0.3](#103--2026-12-19-listen-while-it-splits) | 2026-12-19 | Listen while the song is still splitting |
+| [1.0.2](#102--2026-12-19-run-on-4-gb-pcs) | 2026-12-19 | Works on PCs with 4 GB of memory |
+| [1.0.1](#101--2026-12-18-cpu-fallback-and-try-again) | 2026-12-18 | Switches to the CPU when the graphics chip fails |
+| [1.0.0](#100--2026-12-18-first-version) | 2026-12-18 | The first version: four stems, a mixer and downloads |
+
+Ideas that are not built yet are under [Still to come](#still-to-come), at the end.
 
 ---
 
 ## 3.0.0 · 2026-12-24: sixteen things at once
 
-**Why:** 顾平安 asked for the whole list for version 3 and then said to build all of it, hunt for
-bugs, and only then make the installer. Splitting a song twice (normal split, then the further
-split) had taken about an hour and a half on the E7440, so faster ways came first.
+**Why:** we wrote down everything version 3 could have, sixteen things, and 顾平安 said to build all
+of it, look for bugs, and make the installer last. Speed came first: one song, split normally and then
+split further, had taken about an hour and a half on the E7440.
 
 **What we found**
 - Meta's Demucs weights are really 16-bit numbers stored as 32-bit. Storing them as 16-bit loses
@@ -800,7 +839,7 @@ fixed it.)
 
 ## 1.0.0 · 2026-12-18: first version
 
-The Version 1 plan from the original spec:
+What the first plan asked for ([what it looked like](docs/pictures/version-1/screenshots.jpg)):
 - Splash screen: the waveform turns into "Music is sound, woven into delight." /
   「音乐，是悦耳之声的交织。」, then an English / 中文 choice.
 - Upload with a batch queue. Split into Vocals, Drums, Bass and Instrumental.
@@ -811,6 +850,22 @@ The Version 1 plan from the original spec:
 - Built with Tauri 2 + React, plus a local Python engine (FastAPI on 127.0.0.1 with
   a per-launch token) running the KUIELab MDX-Net models through ONNX Runtime.
 - The Windows installer is built by GitHub Actions on every push to `main`.
+
+**How it was checked** (moved here from the README of that time)
+- Engine end to end: import (WAV, MP3, MP4 video), BPM/key, split, progress and time left,
+  cancel mid-split, export to WAV 24-bit, AIFF 32-bit float, FLAC 24-bit at 48 kHz, MP3 320,
+  ZIP with Chinese file names, storage meter. Also as the packaged PyInstaller engine.
+- On the synthetic song: drums came out at 10.4 dB SDR and bass at 9.7 dB, BPM 102 and
+  key Am were detected correctly. The synthetic "voice" is not a real singer, so vocals
+  could not be measured; that needs a real song.
+- Interface in Chrome and in the real Tauri window: splash, 中文 morph into 小音, language
+  toggle, upload, queue, mixer with solo/mute/volume/pan/zoom, both download dialogs,
+  history, settings.
+- Speed here: about 0.7 s of work per second of audio on 4 CPU cores. A GPU through
+  DirectML should be several times faster; this has not been measured yet.
+- Windows: the installer is built and the packaged engine is smoke-tested on every push
+  (GitHub Actions, windows-latest). It has been installed on a real Windows 11 laptop, where
+  DirectML failed on Intel HD graphics; the engine now falls back to the CPU on its own.
 
 ---
 

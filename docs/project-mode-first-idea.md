@@ -1,6 +1,10 @@
-# Project mode (V2 idea) · 项目模式
+# Project mode: the first idea · 项目模式的最初想法
 
-Status: idea, written 2026-12-19. Not started.
+> **This has been built.** These are the notes from 19 December 2026, before any of it existed, kept
+> to show where Project mode came from. It arrived in version 1.3.0 and grew until 1.9.0. The
+> [version history](../CHANGELOG.md) tells what was really made. Two things here were never built:
+> moving to the next song by itself with a gap, and saving a whole project as one file.
+
 Why: 顾平安 performs live (piano, with a singer) and needs a fast, karaoke-style
 player for a whole set of separated songs. Not a DAW: no effects or mixing plug-ins.
 

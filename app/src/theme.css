@@ -705,6 +705,7 @@ h2 {
   font-family: "Noto Sans SC", sans-serif;
 }
 .splash .studio {
+  pointer-events: none; /* it lies over the Skip button */
   position: absolute;
   bottom: 26px;
   width: 100%;

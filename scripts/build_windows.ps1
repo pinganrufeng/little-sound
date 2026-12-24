@@ -31,11 +31,19 @@ if (-not ((Test-Path build\models\demucs\htdemucs_ft_drums.onnx) -and (Test-Path
 Write-Host "3/5  FFmpeg (LGPL, shared DLLs: much smaller than two static .exe files)" -ForegroundColor Magenta
 if (-not (Test-Path build\ffmpeg\ffmpeg.exe)) {
   $zip = "$env:TEMP\ffmpeg-lgpl.zip"
-  # BtbN rebuilds its "latest" release daily, so the file is briefly missing now and then: retry
-  $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip"
+  # BtbN replaces its "latest" files daily and they can be missing for a while: ask GitHub for
+  # the newest build that has the file, older daily builds included
+  $head = @{ "User-Agent" = "LittleSound-build" }
+  if ($env:GH_TOKEN) { $head.Authorization = "Bearer $env:GH_TOKEN" }
   for ($i = 1; $i -le 6; $i++) {
-    try { Invoke-WebRequest $url -OutFile $zip; break }
-    catch { if ($i -eq 6) { throw }; Write-Host "FFmpeg download failed ($($_.Exception.Message)), retrying in 60 s"; Start-Sleep 60 }
+    try {
+      $found = (Invoke-RestMethod "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=10" -Headers $head) |
+        ForEach-Object { $_.assets } | Where-Object { $_.name -cmatch '^ffmpeg-(master|N)-.*win64-lgpl-shared\.zip$' } | Select-Object -First 1
+      if (-not $found) { throw "no build has the Windows LGPL file" }
+      Write-Host "FFmpeg: $($found.name)"
+      Invoke-WebRequest $found.browser_download_url -OutFile $zip
+      break
+    } catch { if ($i -eq 6) { throw }; Write-Host "FFmpeg download failed ($($_.Exception.Message)), retrying in 60 s"; Start-Sleep 60 }
   }
   $tmp = "$env:TEMP\ffmpeg-lgpl"
   if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }

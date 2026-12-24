@@ -30,6 +30,8 @@ jobs:
 
       - name: Build installer
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }} # only to look up the FFmpeg build
         run: .\scripts\build_windows.ps1
 
       - name: Test the packaged engine (split a 60 s synthetic song)

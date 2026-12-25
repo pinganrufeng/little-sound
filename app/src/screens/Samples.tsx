@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import StemIcon from "../components/StemIcon";
 import { useApp } from "../App";
 import { api, playStems, sampleUrl, stemColor, stemLabel, type Project, type Sample } from "../api";
 import { songBars, type SongBars } from "../audio/bars";
@@ -167,7 +168,10 @@ export default function SamplesView({ active }: { active: boolean }) {
                 <div className="chips">
                   {stems.map((s) => (
                     <button key={s} className={s === stem ? "on" : ""} aria-pressed={s === stem} onClick={() => setStem(s)}>
-                      <span className="dot" style={{ background: stemColor(project, s) }} /> {stemLabel(project, s, t)}
+                      <span className="with-icon" style={{ ["--stem-color" as string]: s === stem ? "currentColor" : stemColor(project, s) }}>
+                        <StemIcon project={project} id={s} size={16} />
+                      </span>{" "}
+                      {stemLabel(project, s, t)}
                     </button>
                   ))}
                 </div>

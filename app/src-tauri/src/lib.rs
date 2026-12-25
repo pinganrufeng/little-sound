@@ -145,6 +145,23 @@ fn stop_engine(app: &tauri::AppHandle) {
     }
 }
 
+/// Restart Windows' countdown to sleep and to switching the screen off. Without ES_CONTINUOUS
+/// nothing stays set: the window calls this again and again while a song plays.
+#[tauri::command]
+fn stay_awake() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SetThreadExecutionState(flags: u32) -> u32;
+        }
+        const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+        const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
+        // SAFETY: takes a plain number and touches no memory of ours
+        unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) };
+    }
+}
+
 /// Run an installer the engine downloaded and checked, then close: it replaces the files and
 /// opens the new version.
 #[tauri::command]
@@ -170,7 +187,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init()) // stems dragged out of the window, into a DAW
         .manage(Engine::default())
-        .invoke_handler(tauri::generate_handler![engine_info, restart_engine, install_update])
+        .invoke_handler(tauri::generate_handler![engine_info, restart_engine, install_update, stay_awake])
         .setup(|app| {
             start_engine(app.handle());
             Ok(())

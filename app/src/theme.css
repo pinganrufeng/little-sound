@@ -2387,3 +2387,291 @@ button.icon.on-soft {
   border-color: var(--danger);
   text-align: left;
 }
+
+/* ---- 3.1.0: Live mode's stage ---- */
+.stem-icon {
+  flex: none;
+  color: var(--stem-color, currentColor);
+}
+.stage-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  --ink: color-mix(in srgb, var(--bg) 62%, #000);
+  animation: scene-in 0.7s ease;
+}
+@keyframes scene-in {
+  from {
+    opacity: 0;
+  }
+}
+.stage-scene .s-wall0 {
+  stop-color: color-mix(in srgb, var(--bg) 80%, #000);
+}
+.stage-scene .s-wall1 {
+  stop-color: color-mix(in srgb, var(--accent-strong) 34%, var(--bg));
+}
+.stage-scene .s-floor0 {
+  stop-color: color-mix(in srgb, var(--accent-strong) 30%, var(--ink));
+}
+.stage-scene .s-floor1 {
+  stop-color: var(--ink);
+}
+.stage-scene .s-cur0 {
+  stop-color: color-mix(in srgb, var(--accent-strong) 22%, var(--ink));
+}
+.stage-scene .s-cur1 {
+  stop-color: color-mix(in srgb, var(--accent-strong) 48%, var(--ink));
+}
+.stage-scene .boards {
+  stroke: color-mix(in srgb, var(--accent) 22%, transparent);
+  fill: none;
+}
+.stage-scene .beam {
+  opacity: 0.5;
+}
+.stage-scene .truss {
+  stroke: color-mix(in srgb, var(--accent) 26%, var(--ink));
+  stroke-width: 3;
+  fill: none;
+}
+.stage-scene .lamp,
+.stage-scene .wedge {
+  fill: color-mix(in srgb, var(--accent) 14%, var(--ink));
+}
+.stage-scene .riser {
+  fill: color-mix(in srgb, var(--accent-strong) 24%, var(--ink));
+  stroke: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+/* each instrument: quiet shapes until its part sounds, then its own colour */
+.stage-scene .inst,
+.stage-scene .gear {
+  --tint: color-mix(in srgb, var(--accent) 55%, var(--ink));
+  --edge: color-mix(in srgb, var(--accent) 50%, var(--ink));
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.stage-scene .inst.lit {
+  --tint: var(--spot);
+  --edge: var(--spot);
+}
+.stage-scene :is(.b1, .b2, .b3, .wood, .woodin, .paint, .shell, .skin, .brass, .keys, .mesh) {
+  stroke: var(--edge);
+  stroke-width: 2;
+  transition: fill 0.5s, stroke 0.5s;
+}
+.stage-scene .b1 {
+  fill: color-mix(in srgb, var(--tint) 10%, var(--ink));
+}
+.stage-scene .b2 {
+  fill: color-mix(in srgb, var(--tint) 20%, var(--ink));
+}
+.stage-scene .b3 {
+  fill: color-mix(in srgb, var(--tint) 45%, var(--ink));
+}
+.stage-scene :is(.wood, .shell) {
+  fill: color-mix(in srgb, var(--tint) 34%, var(--ink));
+}
+.stage-scene .woodin {
+  fill: color-mix(in srgb, var(--tint) 58%, var(--ink));
+  stroke: none;
+}
+.stage-scene .paint {
+  fill: color-mix(in srgb, var(--tint) 55%, var(--ink));
+}
+.stage-scene :is(.skin, .keys, .mesh) {
+  fill: color-mix(in srgb, var(--tint) 72%, var(--ink));
+}
+.stage-scene .brass {
+  fill: color-mix(in srgb, var(--tint) 66%, var(--ink));
+}
+.stage-scene .hole {
+  fill: var(--ink);
+}
+.stage-scene .ring {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 3;
+}
+.stage-scene .screen {
+  fill: var(--edge);
+}
+.stage-scene .line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--edge) 80%, var(--ink));
+  stroke-width: 5;
+}
+.stage-scene .line.thin {
+  stroke-width: 3;
+}
+.stage-scene .line.fat {
+  stroke-width: 8;
+}
+.stage-scene .string {
+  stroke: color-mix(in srgb, var(--edge) 60%, transparent);
+  fill: none;
+}
+.stage-scene .logo {
+  font: 600 56px var(--font);
+  fill: var(--ink);
+}
+.stage-scene .pool {
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.stage-scene .lit .pool {
+  opacity: 1;
+}
+/* see-through cards, and no blur: the band stays visible and old laptops stay quick */
+.live.stage .card {
+  background: color-mix(in srgb, var(--bg) 66%, transparent);
+  backdrop-filter: none;
+}
+.live.stage .wave.big {
+  height: 90px;
+}
+.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+/* the song written out in words */
+.live.stage .written {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  margin-top: 14px;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg) 66%, transparent);
+}
+.live.stage .written > button {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 4px 10px;
+  font-size: 24px;
+  color: var(--text);
+  text-align: left;
+}
+.live.stage .written > button:hover {
+  background: var(--card-strong);
+}
+.live.stage .written > button + button::before {
+  content: "·";
+  margin: 0 12px 0 -10px;
+  color: var(--muted);
+}
+.live.stage .written > button b {
+  font-weight: 600;
+}
+.live.stage .written > button.past {
+  opacity: 0.45;
+}
+.live.stage .written > button.now b {
+  font-size: 34px;
+  border-bottom: 4px solid var(--loop);
+}
+.live.stage .written small {
+  margin-left: 10px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 16px;
+  background: color-mix(in srgb, var(--loop) 34%, transparent);
+}
+/* lyrics */
+.live.stage .stage-lyrics {
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+}
+.stage-lyrics {
+  position: relative;
+  margin-top: 14px;
+  height: clamp(200px, 34vh, 420px);
+  overflow: auto;
+  padding: 16px 22px;
+  font-size: clamp(24px, 2.6vw, 38px);
+  line-height: 1.35;
+  scrollbar-width: none;
+}
+.stage-lyrics .head {
+  margin-top: 10px;
+  font-size: 0.55em;
+  color: var(--accent);
+}
+.stage-lyrics.timed .line {
+  color: var(--muted);
+  transition: color 0.25s;
+}
+.stage-lyrics.timed .line.past {
+  opacity: 0.5;
+}
+.stage-lyrics.timed .line.now {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1.25em;
+}
+.lyrics-card {
+  margin-top: 12px;
+  padding: 10px 14px;
+}
+.lyrics-text {
+  display: block;
+  width: 100%;
+  min-height: 180px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  font: inherit;
+  line-height: 1.5;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  resize: vertical;
+  user-select: text;
+}
+.lyrics-tap {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.lyrics-tap .tap-line {
+  font-size: 16px;
+  padding: 12px 20px;
+}
+.lyrics-list {
+  position: relative;
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.lyrics-list > button {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 10px;
+  text-align: left;
+}
+.lyrics-list > button.now {
+  color: var(--accent);
+}
+.lyrics-list > button.next {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.lyrics-list .at {
+  min-width: 40px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="light"] .stage-scene {
+  --ink: color-mix(in srgb, var(--bg) 84%, #2b1055);
+}
+[data-theme="light"] .stage-scene .s-wall0 {
+  stop-color: var(--bg);
+}

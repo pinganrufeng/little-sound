@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState, type ReactNode } from "react";
 import { stemColor, stemLabel, type ArrItem, type LoopDef, type Project } from "../api";
 import { AUTO_DEFAULT, autoAt, autoKey, filterHz, type AutoParam } from "../audio/LivePlayer";
 import type { Strings } from "../i18n";
+import StemIcon from "./StemIcon";
 
 type Pt = { u: number; v: number };
 type Shape = "fadeIn" | "fadeOut" | "dropFirst" | "dropLast" | "duck" | "clear";
@@ -429,6 +430,7 @@ export default function ArrangementRack({
                     key={st}
                     t={t}
                     label={stemLabel(project, st, t)}
+                    icon={<StemIcon project={project} id={st} size={16} />}
                     color={stemColor(project, st)}
                     param={param}
                     segs={segs}
@@ -487,6 +489,7 @@ const Wave = memo(function Wave({ peaks, start, end, duration }: { peaks: number
 function Lane({
   t,
   label,
+  icon,
   color,
   param,
   segs,
@@ -498,6 +501,7 @@ function Lane({
 }: {
   t: Strings;
   label: string;
+  icon: ReactNode;
   color: string;
   param: AutoParam;
   segs: Seg[];
@@ -589,7 +593,7 @@ function Lane({
   return (
     <div className="lane-row" style={{ ["--stem-color" as string]: color }}>
       <div className="lane-label">
-        <span className="dot" />
+        {icon}
         <span className="nm" title={label}>
           {label}
         </span>

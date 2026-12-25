@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import StemIcon from "../components/StemIcon";
 import { useApp } from "../App";
 import { api, audioUrl, FURTHER, canDragOut, liveUrl, playStems, stemColor, stemLabel, type LiveSong, type Project } from "../api";
 
@@ -550,7 +551,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
                 <div key={stem} className={`stem card ${audible ? "" : "silent"}`} style={{ ["--stem-color" as string]: stemColor(project, stem) }}>
                   <div className="controls">
                     <div className="label">
-                      <span className="dot" />
+                      <StemIcon project={project} id={stem} />
                       {stemLabel(project, stem, t)}
                     </div>
                     <div className="row" style={{ gap: 6 }}>

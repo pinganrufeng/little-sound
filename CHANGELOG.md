@@ -17,6 +17,7 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 
 | Version | Date | In short |
 |---|---|---|
+| [3.1.0](#310--2026-12-25-a-real-stage) | 2026-12-25 | Live mode gets a stage, lyrics and the arrangement in words; icons on the stems |
 | [3.0.1](#301--2026-12-24-every-page-waits-for-you) | 2026-12-24 | Settings open over your page, a ← button, and every page keeps its place |
 | [3.0.0](#300--2026-12-24-sixteen-things-at-once) | 2026-12-24 | Faster splits, drums and vocals split further, arranging on the song page, updates inside the app |
 | [2.1.0](#210--2026-12-23-the-cleaner-split-as-an-add-on) | 2026-12-23 | A cleaner guitar and piano split, as an add-on |
@@ -45,6 +46,41 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 | [1.0.0](#100--2026-12-18-first-version) | 2026-12-18 | The first version: four stems, a mixer and downloads |
 
 Ideas that are not built yet are under [Still to come](#still-to-come), at the end.
+
+---
+
+## 3.1.0 · 2026-12-25: a real stage
+
+**Why:** 顾平安: "For the live mode let the background have like a stage design with piano guitar bass
+drum and stuff. Not in the design but live mode. Also for the stems, as icons to them not just text.
+Also in the live mode, let the arrangement be written out, like intro, lyrics twice, coda, as text, so it
+would be obvious." The lyrics and keeping the screen on were Claude's suggestions, and this goes with them.
+
+**What we found:**
+- Nothing kept the laptop awake. Windows could switch the screen off in the middle of a song.
+- Lyrics in their written order are wrong as soon as an arrangement jumps: the line underneath is not the
+  next one to sing. So in Live they are listed in the order the arrangement plays them.
+- The blur behind the cards would have hidden the band, so Live mode has none.
+
+**What changed:**
+- Live mode has a drawn stage (`StageScene.tsx`): grand piano, guitar, bass, drum kit, keyboard, congas,
+  microphone, amps, curtains and lights, in the colours of the theme. An instrument is lit while its stem
+  can be heard and is sounding at that moment. Muting a stem puts its light out.
+- The song is written out in words. The same section several times in a row is written once ("Hook twice"),
+  and the part playing shows which time it is. Loops are written the same way.
+- Lyrics (`Lyrics.tsx`, `lyrics.ts`): paste them in Design or on the song page, press ↓ as each line begins
+  and ↑ to go back one. Correcting a word keeps the times. `[Chorus]` makes a heading. Text with .lrc times
+  keeps them. Clearing the times asks first.
+- Each stem has an icon in the mixers, the arrangement, Sample and the download window. For stems you
+  brought yourself it comes from the name you gave them, in English or Chinese.
+- The screen stays on while a song plays and while Live mode is open. Windows is told every 30 seconds, so
+  nothing stays switched on by mistake afterwards.
+
+**How it was checked:** in the real app with demo songs: lighting, muting, both languages, the light and
+ember themes, screens down to 1024 × 700, loops, sections, an arrangement with a repeated section, lyrics
+with and without times. With the processor slowed four times, the picture moved as smoothly with the stage
+as without it. The tests of the older features were run again. Not tried yet: the E7440 itself, the screen
+staying on during a real set, and timing the lyrics of a real song.
 
 ---
 

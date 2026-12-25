@@ -19,7 +19,7 @@ as useful at home, for learning a song, rearranging it or sampling it.
 It runs on your own Windows PC. Your music is never uploaded and you don't need an account. After
 installing, it works without internet.
 
-![The stage view: the song playing now, its chords, and the set on the right](docs/pictures/live.jpg)
+![Live mode: the stage, the song written out in words, the lyrics, and the set on the right](docs/pictures/live.jpg)
 
 ## Get started
 
@@ -38,6 +38,7 @@ app, and continue later.
 **Play it live**
 - Put up to 50 songs in a set, each with its own tempo, key, loops and mix
 - Mute the instrument you play, and see the chords in large letters
+- Read the lyrics in large letters, line by line, and the song's order in words: "Intro · Verse twice · Coda"
 - Repeat a part until you are ready to go on, then land on the next bar in time
 - Control it from the keyboard, a foot pedal or a MIDI keyboard
 - Send the click and guide tracks only to the band's earphones

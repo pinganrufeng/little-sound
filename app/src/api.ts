@@ -25,6 +25,14 @@ export async function installUpdate(path: string): Promise<void> {
   await invoke("install_update", { path });
 }
 
+/** Tell the computer somebody is here, so the screen stays on. It has to be repeated: nothing
+ *  needs undoing afterwards, and the computer sleeps as usual once this stops. */
+export async function stayAwake(): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("stay_awake");
+}
+
 export interface UpdateState {
   state: "idle" | "latest" | "found" | "downloading" | "ready" | "error";
   version?: string;
@@ -294,6 +302,13 @@ export interface LiveSong {
   metronome: boolean;
   mix: Record<string, { volume: number; mute: boolean; solo: boolean }>;
   notes: string;
+  /** the words, line by line */
+  lyrics?: LyricLine[];
+}
+
+export interface LyricLine {
+  text: string;
+  t?: number; // when it starts (song seconds); not set: not timed yet
 }
 
 export interface LiveSet {

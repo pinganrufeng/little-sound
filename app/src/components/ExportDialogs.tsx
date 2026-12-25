@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import StemIcon from "./StemIcon";
 import { useApp } from "../App";
 import { api, fileUrl, isTauri, stemColor, stemLabel, type ExportFormat, type Project, type SongPart } from "../api";
 import { sharpKey } from "../audio/names";
@@ -243,7 +244,9 @@ export function DownloadAllDialog({ project, onClose, bpm, semitones = 0 }: { pr
             <label key={s} className="check-row" style={{ borderLeft: `3px solid ${stemColor(project, s)}` }}>
               <input type="checkbox" checked={checked.has(s)} onChange={() => toggle(s)} />
               <div>
-                <div>{stemLabel(project, s, t)}</div>
+                <div className="with-icon" style={{ ["--stem-color" as string]: stemColor(project, s) }}>
+                  <StemIcon project={project} id={s} size={16} /> {stemLabel(project, s, t)}
+                </div>
                 <div className="filename">{fileName(asExported(project, bpm, semitones), s, perStem ? fmts[s] : fmt, lang, part)}</div>
               </div>
               {perStem && <FormatPicker compact value={fmts[s]} onChange={(f) => setFmts((x) => ({ ...x, [s]: { ...f, sample_rate: x[s].sample_rate } }))} t={t} />}

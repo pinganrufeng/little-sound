@@ -5,6 +5,7 @@ Needs an emulator that has started, adb, and: pip install fastapi uvicorn websoc
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -76,6 +77,18 @@ class Page:
                 return r["result"].get("value")
 
 
+def why(kind, value, trace):
+    """The test itself stopped: say what the phone has to say about it."""
+    sys.__excepthook__(kind, value, trace)
+    print("app running:", adb("shell", "pidof", APP) or "no")
+    print(adb("logcat", "-d", "-b", "crash")[-4000:])
+    print("\n".join(x for x in adb("logcat", "-d").splitlines() if re.search(r"littlesound|chromium|Stage|lowmemory|lmkd|am_kill|Killing|ANR|WebView", x))[-9000:])
+    picture("stopped-here")
+
+
+sys.excepthook = why
+
+
 def link(host, code):
     adb("shell", f"am start -W -a android.intent.action.VIEW -d 'littlesound://stage?h={host}&k={code}' {APP}")
 
@@ -103,8 +116,8 @@ page = Page()
 
 # opened by itself, with nobody known yet
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
-ok("opens", bool(until(page.open)))
-time.sleep(4)
+ok("opens", bool(until(lambda: page.open() and page("document.querySelectorAll('.laptop').length + document.readyState.length > 0 && !!document.querySelector('#title').textContent"), 90)))
+time.sleep(6)
 picture("1-looking")
 link("8.8.8.8:80", code)
 time.sleep(2)

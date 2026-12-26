@@ -11,11 +11,13 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -66,6 +68,9 @@ public class MainActivity extends Activity {
         saved = getSharedPreferences("stage", MODE_PRIVATE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        if (Build.VERSION.SDK_INT >= 28) // the colour goes on beside the camera, the page does not
+            getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+
         FrameLayout room = new FrameLayout(this);
         room.setBackgroundColor(Color.rgb(0x12, 0x0A, 0x24));
         web = new StageView(this);
@@ -90,6 +95,14 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return !allowed(r.getUrl());
+            }
+
+            /** Android stopped the page, for example because memory ran out: start again instead of closing. */
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                Log.w("Stage", "the page was stopped, crashed: " + (Build.VERSION.SDK_INT >= 26 && d.didCrash()));
+                recreate();
+                return true;
             }
 
             @Override

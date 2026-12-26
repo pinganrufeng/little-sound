@@ -1,0 +1,38 @@
+plugins { id "com.android.application" version "8.7.3" }
+
+// the app has the same version as Little Sound itself
+def version = new groovy.json.JsonSlurper().parse(file("../app/package.json")).version as String
+def (major, minor, patch) = version.tokenize(".")*.toInteger()
+
+android {
+    namespace "com.littlesound.stage"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.littlesound.stage"
+        minSdk 24
+        targetSdk 35
+        versionName version
+        versionCode major * 10000 + minor * 100 + patch
+    }
+    signingConfigs {
+        release {
+            // the key is never in the repository
+            storeFile file(System.getenv("STAGE_KEYSTORE") ?: "missing.jks")
+            storePassword System.getenv("STAGE_KEYSTORE_PASSWORD")
+            keyAlias "stage"
+            keyPassword System.getenv("STAGE_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

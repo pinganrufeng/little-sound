@@ -309,3 +309,21 @@ button {
     font-size: 16px;
   }
 }
+.who .get {
+  display: grid;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+.who .get a {
+  color: inherit;
+}
+.who .get .button {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  text-decoration: none;
+  font-weight: 600;
+}

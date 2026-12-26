@@ -186,6 +186,7 @@ export function ShareDialog({ desk, player, setDesk, onClose }: { desk: DeskStat
                 <div>
                   <b>{t.shareScan}</b>
                   <p className="share-url">{url}</p>
+                  <p className="muted small">{t.shareCode.replace("{code}", desk.code)}</p>
                   {desk.urls.length > 1 && (
                     <>
                       <p className="muted small">{t.shareOther}</p>

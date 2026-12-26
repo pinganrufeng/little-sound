@@ -7,7 +7,8 @@ import { StageLyrics } from "../components/Lyrics";
 import StageScene from "../components/StageScene";
 import { formatTime, strings, type Lang } from "../i18n";
 import { Clicker } from "./click";
-import { Link, store } from "./link";
+import { app, appLink } from "./app";
+import { code, Link, store } from "./link";
 import "./stage.css";
 
 const num = (k: string, or: number) => {
@@ -21,6 +22,10 @@ function Start() {
   const [name, setName] = useState(store.get("name") ?? "");
   const [role, setRole] = useState<Role>((store.get("role") as Role) || "singer");
   const t = strings[lang];
+  const [apk, setApk] = useState(false); // does the laptop have the Android app to give?
+  useEffect(() => {
+    if (!app && /Android/.test(navigator.userAgent)) fetch("app.apk", { method: "HEAD" }).then((r) => setApk(r.ok), () => {});
+  }, []);
   const pick = (l: Lang) => (store.set("lang", l), setLang(l));
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -55,7 +60,18 @@ function Start() {
       </div>
       <input value={name} maxLength={24} placeholder={t.tabName} aria-label={t.tabName} onChange={(e) => setName(e.target.value)} />
       <button className="primary go">{t.tabJoin}</button>
-      <p className="muted small">{t.tabAwake}</p>
+      {!app && <p className="muted small">{t.tabAwake}</p>}
+      {apk && (
+        <div className="get">
+          <p className="muted">{t.tabApp}</p>
+          <a className="button" href={appLink(code)}>
+            {t.tabAppOpen}
+          </a>
+          <a className="small" href="app.apk" download="LittleSoundStage.apk">
+            {t.tabAppGet}
+          </a>
+        </div>
+      )}
     </form>
   );
 }
@@ -81,6 +97,7 @@ function Stage({ name, role, lang, setLang, leave }: { name: string; role: Role;
     setTick((x) => x + 1);
     return () => {
       l.close();
+      if (click.current?.on) app?.ears(false);
       click.current?.stop();
     };
   }, [name, role]);
@@ -108,6 +125,21 @@ function Stage({ name, role, lang, setLang, leave }: { name: string; role: Role;
     c.delay = num("delay", 0) + (songNow ? num(`nudge.${songNow}`, 0) : 0);
     c.replan();
   }, [songNow]);
+
+  // the app's back button, and "Turn off" in its notification
+  useEffect(() => {
+    if (!app) return;
+    Object.assign(window, {
+      // nobody should fall off the stage by touching the back button while the click plays
+      stageBack: () => (sheet ? (setSheet(null), true) : !!click.current?.on),
+      stageClickOff: () => {
+        click.current?.stop();
+        link.current?.ears(false);
+        app?.ears(false);
+        setTick((x) => x + 1);
+      },
+    });
+  }, [sheet]);
 
   // ---- answers to what I asked ----
   const asks = l?.asks ?? [];
@@ -141,7 +173,7 @@ function Stage({ name, role, lang, setLang, leave }: { name: string; role: Role;
     return (
       <div className="who card center">
         <h1>{l?.state === "code" ? t.tabCode : l?.state === "bye" ? t.tabBye : l?.state === "ok" ? t.tabNoSong : t.tabLooking}</h1>
-        <button className="ghost" onClick={leave}>
+        <button className="ghost" onClick={l?.state === "code" && app ? () => app?.home() : leave}>
           ← {t.back}
         </button>
       </div>
@@ -403,6 +435,7 @@ function Ears({ t, link, click, song, title, compare, changed }: { t: T; link: L
       await click.start(volume);
     }
     link.ears(click.on);
+    app?.ears(click.on);
     changed();
   };
   const sec = (x: number) => `${(x / 1000).toFixed(2)} s`;

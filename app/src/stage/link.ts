@@ -1,12 +1,14 @@
 // The tablet's line to the laptop: what is on stage, the laptop's clock, and requests.
 import { ClockSync, here } from "../audio/clocksync";
+import { app } from "./app";
 import type { Ask, AskKind, Role, Show, TimeLine } from "../audio/stage";
 
 export type LinkState = "looking" | "ok" | "lost" | "bye" | "code";
 
-const code = new URLSearchParams(location.search).get("k") ?? "";
+export const code = new URLSearchParams(location.search).get("k") ?? "";
 const store = {
   get: (k: string) => {
+    if (app) return app.get(k); // kept even when the laptop's address changes
     try {
       return localStorage.getItem("stage." + k);
     } catch {
@@ -14,6 +16,7 @@ const store = {
     }
   },
   set: (k: string, v: string) => {
+    if (app) return app.set(k, v);
     try {
       localStorage.setItem("stage." + k, v);
     } catch {

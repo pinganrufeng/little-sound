@@ -22,6 +22,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 PORT = 8750
+QUESTION = b"little-sound?"  # what the Android app asks the whole network
 MAX_DEVICES = 24
 MAX_BODY = 4096
 LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # none that look alike
@@ -88,6 +89,7 @@ class Hub:
         self.lock = threading.RLock()
         self.file = os.path.join(root, "stage.json")
         self.code = self._saved_code()
+        self.id = self._saved_id()
         self.docs: dict[str, tuple[int, dict]] = {}  # "show" and "time": (number, content)
         self.n = 0
         self.devices: dict[str, dict] = {}
@@ -97,6 +99,7 @@ class Hub:
         self.server: uvicorn.Server | None = None
         self.thread: threading.Thread | None = None
         self.port: int | None = None
+        self.finder: socket.socket | None = None
 
     # ---- the code in the link ------------------------------------------------
     def _saved_code(self) -> str:
@@ -117,6 +120,25 @@ class Hub:
         except OSError:
             pass  # only means a new link next time
         return code
+
+    def _saved_id(self) -> str:
+        """How the Android app knows this laptop again when its address has changed. Not a
+        secret, and not made from the code."""
+        file = os.path.join(os.path.dirname(self.file), "stage-id.txt")
+        try:
+            with open(file, encoding="utf-8") as f:
+                name = f.read().strip()
+            if len(name) == 16:
+                return name
+        except OSError:
+            pass
+        name = secrets.token_hex(8)
+        try:
+            with open(file, "w", encoding="utf-8") as f:
+                f.write(name)
+        except OSError:
+            pass
+        return name
 
     def new_code(self) -> dict:
         """Everybody has to scan again."""
@@ -151,23 +173,52 @@ class Hub:
             self.server = uvicorn.Server(uvicorn.Config(stage_app(self), log_level="error", access_log=False, timeout_graceful_shutdown=1))
             self.thread = threading.Thread(target=self.server.run, kwargs={"sockets": [sock]}, daemon=True)
             self.thread.start()
+            self._be_found()
         return self.state()
 
     def stop(self) -> dict:
         with self.lock:
             server, thread = self.server, self.thread
             self.server = self.thread = self.port = None
+            finder, self.finder = self.finder, None
             self.devices.clear()
             self.requests.clear()
             self.docs.clear()
             self._changed()
             for x in list(self.listeners):
                 x.nudge()
+        if finder:
+            finder.close()
         if server:
             server.should_exit = True
             if thread:
                 thread.join(3)
         return self.state()
+
+    def _be_found(self) -> None:
+        """Answer the Android app when it asks the network who is sharing. The answer has no
+        code in it: finding the laptop is not being let in."""
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.bind(("0.0.0.0", PORT))
+        except OSError:
+            s.close()  # taken: the QR code still works
+            return
+        self.finder = s
+        answer = json.dumps({"app": "little-sound", "id": self.id, "name": socket.gethostname()[:40], "port": self.port}).encode()
+
+        def run() -> None:
+            while self.finder is s:
+                try:
+                    said, who = s.recvfrom(64)
+                    if said == QUESTION:
+                        s.sendto(answer, who)
+                except ConnectionResetError:
+                    continue  # Windows: somebody left before our answer came
+                except OSError:
+                    return  # closed
+
+        threading.Thread(target=run, daemon=True).start()
 
     # ---- news ------------------------------------------------------------------
     def _changed(self) -> None:
@@ -445,12 +496,13 @@ def stage_app(hub: Hub) -> FastAPI:
         hub.ears(str(d.get("dev", "")), bool(d.get("on")))
         return {"ok": True}
 
-    @app.get("/{path:path}")
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"])
     async def page(path: str):
         name = path or "stage.html"
         if name not in files:  # only files that were there when it started: no way out of the folder
             raise HTTPException(404, "not found")
         cache = "no-cache" if name.endswith(".html") else "max-age=86400"
-        return FileResponse(os.path.join(root, name), headers={"Cache-Control": cache})
+        kind = "application/vnd.android.package-archive" if name.endswith(".apk") else None
+        return FileResponse(os.path.join(root, name), media_type=kind, headers={"Cache-Control": cache})
 
     return app

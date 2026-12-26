@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小音舞台</string>
+    <string name="channel">耳机里的节拍</string>
+    <string name="playing">节拍已开</string>
+    <string name="playing_text">关掉屏幕也会继续</string>
+    <string name="stop">关掉</string>
+</resources>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Little Sound Stage</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; color: #f3eeff;
+    font: 17px/1.5 system-ui, sans-serif; background: radial-gradient(120% 70% at 50% 0, #3a1f78, #120a24 70%); }
+  main { width: min(480px, 100%); }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 26px 0 8px; }
+  p { color: #bfb2dc; margin: 0 0 16px; }
+  button, input { font: inherit; color: inherit; width: 100%; min-height: 56px; border-radius: 16px;
+    border: 1px solid #ffffff22; background: #ffffff10; padding: 12px 18px; }
+  .lang { width: auto; min-height: 44px; }
+  .laptop { display: block; text-align: start; margin: 0 0 10px; font-weight: 600; }
+  .laptop small { display: block; font-weight: 400; color: #bfb2dc; }
+  form { margin-top: 6px; display: grid; gap: 10px; }
+  input { font-size: 22px; letter-spacing: .12em; }
+  .go { background: #b9a0ff; color: #1b0f38; font-weight: 700; }
+  .warn { color: #ffcf8f; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <div class="top"><b>小音 Little Sound</b><button class="lang" id="lang"></button></div>
+  <h1 id="title"></h1>
+  <p id="how"></p>
+  <p id="problem" class="warn" hidden></p>
+  <div id="list"></div>
+  <form id="ask" hidden>
+    <label for="code" id="askText"></label>
+    <input id="code" maxlength="8" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false">
+    <button class="go" id="join"></button>
+  </form>
+</main>
+<script>
+  const words = {
+    en: { other: "中文", looking: "Looking for the laptop…", found: "Choose the laptop", join: "Join",
+      how: "On the laptop, open Live, press Tablets and start sharing. This phone or tablet has to be on the same Wi-Fi. You can also scan the QR code with your camera.",
+      away: "The laptop can't be reached. It opens again as soon as it is found.", code: "Type the code shown on the laptop, under Tablets",
+      refused: "That isn't a code. It has 8 letters and numbers." },
+    zh: { other: "English", looking: "正在寻找电脑……", found: "选择电脑", join: "加入",
+      how: "在电脑上打开演出模式，点“平板”，开始共享。这台设备要和电脑连同一个 Wi-Fi。也可以用相机扫二维码。",
+      away: "连不上电脑。找到以后会自动打开。", code: "输入电脑“平板”窗口里显示的代码",
+      refused: "代码不对：应该是 8 个字母和数字。" },
+  };
+  const app = window.LittleSoundApp, $ = (id) => document.getElementById(id);
+  let lang = app.get("lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+  let list = [], picked = null;
+  const why = location.hash.slice(1);
+
+  function draw() {
+    const t = words[lang];
+    document.documentElement.lang = lang;
+    $("lang").textContent = t.other;
+    $("title").textContent = list.length ? t.found : t.looking;
+    $("how").textContent = t.how;
+    $("how").hidden = list.length > 0;
+    if (why === "away" && !list.length) { $("problem").textContent = t.away; $("problem").hidden = false; }
+    $("askText").textContent = t.code;
+    $("join").textContent = t.join;
+    $("list").replaceChildren(...list.map((x) => {
+      const b = document.createElement("button");
+      b.className = "laptop";
+      b.textContent = x.name || "Little Sound";
+      const s = document.createElement("small");
+      s.textContent = x.host;
+      b.append(s);
+      b.onclick = () => choose(x);
+      return b;
+    }));
+  }
+  const known = (x) => {
+    const last = JSON.parse(app.last());
+    return last.code && (last.id ? last.id === x.id : last.host === x.host) ? last.code : "";
+  };
+  function choose(x) {
+    const code = known(x);
+    if (code) return app.open(x.host, code);
+    picked = x;
+    $("ask").hidden = false;
+    $("code").focus();
+  }
+  window.found = (now) => {
+    list = now;
+    const same = list.find(known);
+    if (same && why !== "left") return choose(same); // straight back to the stage used last
+    draw();
+    setTimeout(() => app.look(), 2000);
+  };
+  window.refused = () => { $("problem").textContent = words[lang].refused; $("problem").hidden = false; };
+  $("ask").onsubmit = (e) => { e.preventDefault(); app.open(picked.host, $("code").value.trim().toLowerCase()); };
+  $("lang").onclick = () => { lang = lang === "en" ? "zh" : "en"; app.set("lang", lang); draw(); };
+  draw();
+  app.look();
+</script>
+</html>

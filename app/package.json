@@ -1,11 +1,12 @@
 {
   "name": "little-sound-app",
   "private": true,
-  "version": "3.1.0",
+  "version": "3.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:stage": "vite build --config vite.stage.config.ts",
     "preview": "vite preview",
     "tauri": "tauri"
   },
@@ -14,6 +15,7 @@
     "@fontsource/noto-sans-sc": "^5.0.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

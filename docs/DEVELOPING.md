@@ -48,6 +48,7 @@ All models run through ONNX Runtime, on an NVIDIA card when there is one and oth
 python scripts/fetch_models.py                    # once, into build/models
 pip install -r engine/requirements.txt
 cd app && npm install
+npm run build:stage                               # the page tablets open, after every change to app/src/stage
 npx tauri dev                                     # desktop window, starts the engine itself
 # or, in a normal browser:  ../scripts/dev.sh  then open http://localhost:5173/?engine=8765&token=dev
 ```

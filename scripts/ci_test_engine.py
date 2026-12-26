@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -139,6 +140,24 @@ try:
     live["songs"] = [{"pid": pid, "loops": [{"id": "a", "start": 1, "end": 3, "repeats": 2, "fade": 0, "color": "#fff"}]}]
     assert call("PUT", f"/api/live/{live['id']}", live)["songs"][0]["pid"] == pid
     assert call("GET", "/api/live")[0]["songs"] == 1
+    # the stage on a tablet: the page is in the package, and only opens with the code
+    desk = call("POST", "/api/stage/start", {})
+    assert desk["on"] and desk["urls"], desk
+    call("POST", "/api/stage/show", {"song": "CI song"})
+    tablet = f"http://127.0.0.1:{desk['port']}"
+    page = urllib.request.urlopen(f"{tablet}/?k={desk['code']}").read().decode()
+    assets = [x.split('"')[0] for x in page.split('assets/')[1:]]
+    assert len(assets) >= 2 and all(urllib.request.urlopen(f"{tablet}/assets/{x}").read() for x in assets), page
+    with urllib.request.urlopen(f"{tablet}/api/events?k={desk['code']}&dev=ci&name=CI&role=singer") as r:
+        said = b"".join(r.readline() for _ in range(9))
+    assert b"CI song" in said, said
+    try:
+        urllib.request.urlopen(f"{tablet}/api/events?k=wrong&dev=ci&name=CI&role=singer")
+        raise AssertionError("a wrong code was let in")
+    except urllib.error.HTTPError as e:
+        assert e.code == 401, e
+    assert not call("POST", "/api/stage/stop", {})["on"]
+    print("stage on a tablet:", desk["urls"], len(assets), "files")
     # your own stems: the true parts of the test song, the drums exported 0.25 s late
     import numpy as np
     import soundfile as sf

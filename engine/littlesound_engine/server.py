@@ -14,14 +14,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, analysis, audio_io, compare, device, exporter, own_stems, samples, timestretch
+from . import __version__, analysis, audio_io, compare, device, exporter, own_stems, samples, stage, timestretch
 from .hearing import Hearing
 from .jobs import JobManager, default_models_dir, models_status
 from .library import Library
 from .live import LiveStore
+from .stage import SSE, Hub
 from .updates import Updates
 
 ALLOWED_ORIGINS = [
@@ -135,6 +136,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     jobs = JobManager(lib)
     live = LiveStore(lib)
     updates = Updates(lib.root, default_models_dir())
+    hub = Hub(lib.root)
     imports: dict[str, dict] = {}
     stem_files: dict[str, dict] = {}  # your own stems, waiting to become a song
 
@@ -185,6 +187,37 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.post("/api/update/cancel", dependencies=[api])
     def update_cancel():
         return updates.cancel()
+
+    # ---- the stage on other devices (see stage.py) -------------------------
+    @app.get("/api/stage", dependencies=[api])
+    def stage_state():
+        return hub.state()
+
+    @app.get("/api/stage/time", dependencies=[api])
+    async def stage_time():
+        return {"t": stage.clock_ms()}
+
+    @app.get("/api/stage/events", dependencies=[api])
+    async def stage_events():
+        return StreamingResponse(hub.desk_stream(), media_type="text/event-stream", headers=SSE)
+
+    @app.post("/api/stage/{what}", dependencies=[api])
+    def stage_do(what: str, body: dict):
+        if what == "start":
+            return hub.start()
+        if what == "stop":
+            return hub.stop()
+        if what == "code":
+            return hub.new_code()
+        if what == "answer":
+            return hub.answer(str(body.get("id")), str(body.get("state")), body.get("undo"))
+        if what == "expire":
+            hub.expire([str(k) for k in body.get("kinds", [])])
+        elif what in ("show", "time"):
+            hub.put(what, body)
+        else:
+            raise KeyError(what)
+        return {"ok": True}
 
     # ---- status & settings ----------------------------------------------
     @app.get("/api/health", dependencies=[api])

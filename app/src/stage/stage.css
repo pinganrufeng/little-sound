@@ -1,0 +1,311 @@
+@import "../theme.css";
+
+:root {
+  --font: system-ui, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  font-size: 16px;
+}
+#root {
+  height: 100dvh;
+}
+button {
+  min-height: 44px;
+}
+.who {
+  max-width: 460px;
+  margin: 6vh auto 0;
+  padding: 22px;
+  width: calc(100% - 32px);
+  box-sizing: border-box;
+}
+.who.center {
+  text-align: center;
+}
+.who .roles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0;
+}
+.who .roles button {
+  font-size: 20px;
+  padding: 18px;
+}
+.who button.on,
+.tab .seg button.on,
+.tab footer button.on,
+.sheet button.on {
+  background: var(--accent);
+  color: var(--on-accent, #160632);
+}
+.who input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 18px;
+  padding: 12px 14px;
+}
+.who .go {
+  width: 100%;
+  margin-top: 14px;
+  font-size: 20px;
+  padding: 14px;
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100dvh;
+  box-sizing: border-box;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.tab header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.tab .title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tab .title b {
+  font-size: clamp(22px, 3.4vw, 36px);
+  line-height: 1.15;
+}
+.tab .next {
+  font-size: 18px;
+}
+.tab .lost {
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-weight: 600;
+  color: #2a1500;
+  background: #ffb45c;
+}
+.tab.live.stage .written.card {
+  display: block;
+  flex: none;
+  margin: 0;
+  padding: 10px 16px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  font-size: clamp(18px, 2.4vw, 26px);
+  position: relative;
+}
+.tab .written span + span::before {
+  content: "·";
+  margin: 0 12px;
+  color: var(--muted);
+}
+.tab .written .past {
+  opacity: 0.45;
+}
+.tab .written .now b {
+  font-size: 1.35em;
+  border-bottom: 4px solid var(--loop);
+}
+.tab main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tab .stage-lyrics {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  font-size: calc(clamp(22px, 3.6vw, 42px) * var(--size));
+}
+.tab .empty {
+  margin: auto;
+  padding: 12px 18px;
+  text-align: center;
+  font-size: 18px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.tab .chords-now {
+  margin: auto 0;
+  padding: 18px 22px;
+}
+.tab .chords-now > b {
+  display: block;
+  font-size: calc(clamp(72px, 17vw, 190px) * var(--size));
+  line-height: 1.05;
+  color: var(--accent);
+}
+.tab .chords-now > span {
+  font-size: calc(clamp(22px, 4vw, 44px) * var(--size));
+}
+.tab .strip {
+  position: relative;
+  height: 60px;
+  margin-top: 14px;
+  overflow: hidden;
+}
+.tab .strip::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 13.04%;
+  width: 3px;
+  background: var(--text);
+}
+.tab .strip i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center start;
+  padding-left: 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 20px;
+  border-radius: 10px;
+  background: var(--card-strong);
+}
+.tab .strip i.on {
+  background: var(--accent);
+  color: var(--on-accent, #160632);
+}
+.tab footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tab footer button {
+  flex: 1 1 auto;
+  font-size: clamp(16px, 2vw, 20px);
+  padding: 14px 12px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+}
+.tab footer button.asked {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+}
+.tab .answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tab .answer.card {
+  display: flex;
+  flex: 1 1 280px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg));
+}
+.tab .answer.accepted {
+  background: color-mix(in srgb, #38c98a 34%, var(--bg));
+}
+.tab .answer.declined,
+.tab .answer.expired {
+  background: color-mix(in srgb, #ff9d3c 28%, var(--bg));
+}
+.tab .answer div {
+  display: flex;
+  flex-direction: column;
+}
+.tab .sheet.card {
+  position: relative;
+  width: min(620px, 94vw);
+  max-height: 86dvh;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 18px 20px 22px;
+  background: var(--bg);
+}
+.sheet .shut {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.sheet h2 {
+  margin: 14px 40px 10px 0;
+}
+.sheet .grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.sheet .grid button {
+  font-size: 18px;
+  padding: 14px;
+}
+.pick-song {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pick-song button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  font-size: 19px;
+  text-align: left;
+}
+.pick-song b {
+  flex: 1;
+}
+.pick-song .is-next {
+  border-color: var(--accent);
+}
+.sheet .big {
+  width: 100%;
+  font-size: 22px;
+  padding: 16px;
+}
+.sheet .slide {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 16px 0;
+}
+.sheet .slide input {
+  flex: 1;
+}
+.sheet .nudge {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0;
+}
+.sheet .nudge button {
+  font-size: 19px;
+  padding: 16px 8px;
+}
+.sheet .nudge b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.sheet .warn {
+  color: var(--danger);
+}
+.sheet summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .tab .next {
+    order: 3;
+    width: 100%;
+    font-size: 16px;
+  }
+}

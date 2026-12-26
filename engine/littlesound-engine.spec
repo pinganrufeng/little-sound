@@ -11,7 +11,8 @@ except ImportError:
     pass
 
 a = Analysis(["run_engine.py"], pathex=["."], binaries=binaries,
-             datas=[("littlesound_engine/basic_pitch.onnx", "littlesound_engine"), ("littlesound_engine/basic_pitch-LICENSE.txt", "littlesound_engine")],
+             datas=[("littlesound_engine/basic_pitch.onnx", "littlesound_engine"), ("littlesound_engine/basic_pitch-LICENSE.txt", "littlesound_engine"),
+                    ("littlesound_engine/stage_web", "littlesound_engine/stage_web")],  # the tablets' page: `npm run build:stage` in app/
              hiddenimports=hidden,
              excludes=["tkinter", "matplotlib", "IPython"], noarchive=False)
 pyz = PYZ(a.pure)

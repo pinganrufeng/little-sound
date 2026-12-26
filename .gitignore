@@ -9,3 +9,4 @@ build/**
 .venv/
 __pycache__/
 *.pyc
+engine/littlesound_engine/stage_web/

@@ -88,6 +88,16 @@ interface Channel {
   level: StemLevel;
 }
 
+/** A stretch of the song and when it is heard: what the tablets need to follow along. */
+export interface Stretch {
+  at: number; // ctx time
+  from: number; // audio seconds
+  to: number;
+  /** the block of the arrangement, or the loop it plays toward; -1: neither */
+  part: number;
+  pass: number;
+}
+
 const LOOKAHEAD = 0.25; // s of audio planned ahead; a cue up to this close to a loop's end waits one more pass
 const EDGE = 0.004; // s of fade at each jump, so cuts don't click
 
@@ -116,6 +126,12 @@ export class LivePlayer {
   passes = 0;
   /** set by cue(): leave the active (vamp) loop at the end of this pass */
   cueing = false;
+  /** asked for from the stage: stay in this part until cue() */
+  holding = false;
+  /** play this part so many times more than planned */
+  extra = 0;
+  /** stop at the end of this part */
+  finishing = false;
   private spans: Span[] = [];
   private cursor = { pos: 0, at: 0 };
   /** advanced mode: the arrangement, played block after block (null: normal loops) */
@@ -134,6 +150,8 @@ export class LivePlayer {
   onChange: (() => void) | null = null;
   // metronome
   metro = { on: false, period: 0.5, offset: 0, beatsPerBar: 4, volume: 0.8 };
+  /** the song's beat is known (`metro` is only a guess otherwise) */
+  hasBeat = false;
   countIn = 0; // beats of count-in: 0, 4 or 8
   private clickedUntil = 0; // ctx time up to which clicks are scheduled
   private clicks: { osc: AudioScheduledSourceNode; t: number }[] = [];
@@ -163,6 +181,7 @@ export class LivePlayer {
   /** Replace the song. Keeps nothing from the previous one. */
   setSong(buffers: Record<string, AudioBuffer>, gains: Record<string, number>, levels: Record<string, StemLevel>) {
     this.stop();
+    this.forget();
     for (const ch of this.channels.values()) ch.gain.disconnect();
     this.channels.clear();
     this.duration = 0;
@@ -271,14 +290,47 @@ export class LivePlayer {
     return this.loops.findIndex((l) => l.end > pos + 0.01);
   }
 
+  /** Forget "hold", "once more" and "finish": somebody chose to go elsewhere. */
+  private forget() {
+    this.holding = false;
+    this.extra = 0;
+    this.finishing = false;
+  }
+
+  /** The part playing now (a block or a loop), or -1. */
+  partNow(): number {
+    if (this.arrangement) return this.blockNow();
+    const l = this.loopsOn ? this.loops[this.active] : undefined;
+    return l && this.position() >= l.start - 0.02 ? this.active : -1;
+  }
+
+  /** Stay in the part that plays, play it once more, or stop when it ends. */
+  hold() {
+    this.holding = true;
+    this.finishing = false;
+    this.onChange?.();
+  }
+  onceMore() {
+    this.extra += 1;
+    this.finishing = false;
+    this.onChange?.();
+  }
+  finish() {
+    this.forget();
+    this.finishing = true;
+    this.onChange?.();
+  }
+
   /** Leave the vamp (or any) loop at the end of the pass now playing. */
   cue() {
+    const held = this.holding;
+    this.holding = false;
     if (this.arrangement) {
       // a held or repeated block: go on to the next one at the next bar line
       if (!this.playing) return;
       const i = this.blockNow();
       const b = this.arrangement[i];
-      if (!b || (b.repeats ?? 1) === 1) return; // plays once anyway: an extra Enter does no harm
+      if (!b || ((b.repeats ?? 1) === 1 && !held)) return; // plays once anyway: an extra Enter does no harm
       if (i + 1 < this.arrangement.length && !this.blockOnly) return this.jumpToBlock(i + 1);
       this.cueing = true; // the last block: finish this pass, then end
       this.onChange?.();
@@ -293,6 +345,7 @@ export class LivePlayer {
   jumpToLoop(i: number) {
     const l = this.loops[i];
     if (!l) return;
+    this.forget();
     if (!this.playing) {
       this.active = i;
       this.passes = 0;
@@ -326,6 +379,7 @@ export class LivePlayer {
   // ---- transport --------------------------------------------------------------
 
   async play(from?: number, resetLoops = true, allowCountIn = true) {
+    this.stopBeat();
     if (this.ctx.state === "suspended") await this.ctx.resume();
     this.stop(false);
     let pos = Math.max(0, Math.min(from ?? this.paused, this.stopAt));
@@ -484,6 +538,7 @@ export class LivePlayer {
   }
 
   seek(pos: number) {
+    this.forget();
     pos = Math.max(0, Math.min(pos, this.arrangement ? this.duration : this.stopAt));
     if (this.arrangement) {
       // the block that holds this spot: the one playing if it does, else the first
@@ -761,6 +816,7 @@ export class LivePlayer {
   jumpToBlock(i: number) {
     const b = this.arrangement?.[i];
     if (!b) return;
+    this.forget();
     if (!this.playing) {
       this.block = i;
       this.passes = 0;
@@ -815,38 +871,144 @@ export class LivePlayer {
     }
   }
 
+  /** After a pass (already counted): does the same part play again? */
+  private anotherPass(times: number, vamp = times <= 0): boolean {
+    if (this.blockOnly && this.arrangement) return true;
+    if (this.finishing) return false;
+    if (this.holding || (!this.cueing && (vamp || this.passes < times))) return true;
+    if (this.extra <= 0) return false;
+    this.extra -= 1;
+    this.passes -= 1; // the extra one is shown as the last one again
+    this.cueing = false;
+    return true;
+  }
+
+  /** A plain beat from the speakers, to set the earphones on the tablets by ear. */
+  beat: { at: number; period: number; n: number } | null = null;
+  private beatNodes: OscillatorNode[] = [];
+  async startBeat(period = 0.6, n = 100) {
+    if (this.playing) return;
+    if (this.ctx.state === "suspended") await this.ctx.resume();
+    this.stopBeat();
+    const at = this.ctx.currentTime + 0.5;
+    this.beat = { at, period, n };
+    for (let i = 0; i < n; i++) {
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      const t = at + i * period;
+      osc.frequency.value = i % 4 === 0 ? 1760 : 1320;
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(0.6, t + 0.002);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      osc.connect(env).connect(this.out.music);
+      osc.start(t);
+      osc.stop(t + 0.06);
+      this.beatNodes.push(osc);
+    }
+    this.beatNodes[n - 1].onended = () => this.stopBeat();
+    this.onChange?.();
+  }
+  stopBeat() {
+    if (!this.beat) return;
+    this.beat = null;
+    for (const o of this.beatNodes) {
+      o.onended = null;
+      o.stop();
+    }
+    this.beatNodes = [];
+    this.onChange?.();
+  }
+
+  /** What will be heard from now on, as far as it is known: the tablets go on with it when
+   *  they lose the laptop for a while. Anything pressed here changes it. */
+  forecast(most = 64, seconds = 900): Stretch[] {
+    if (!this.playing) return [];
+    const now = this.ctx.currentTime;
+    const until = this.pauseAt ?? Infinity;
+    const out: Stretch[] = this.spans
+      .filter((s) => s.at + (s.to - s.from) > now)
+      .sort((a, b) => a.at - b.at)
+      .map((s) => ({ at: s.at, from: s.from, to: s.to, part: s.loop, pass: s.pass ?? 0 }));
+    // play the rest through on paper, with the same rules as the real thing
+    const keep = { block: this.block, passes: this.passes, cueing: this.cueing, extra: this.extra, finishing: this.finishing, active: this.active, cursor: this.cursor };
+    const quiet = this.onChange;
+    this.onChange = null;
+    let pending = this.pendingPass;
+    let guard = 0;
+    while (out.length < most && this.cursor.at < now + seconds && guard++ < most * 3) {
+      const loop = !this.arrangement && this.loopsOn ? this.loops[this.active] : undefined;
+      if (pending) {
+        pending = false;
+        if (this.arrangement) this.stepBlock(this.cursor.at);
+        else if (loop) this.stepLoop(loop);
+        continue;
+      }
+      const { pos, at } = this.cursor;
+      const b = this.arrangement?.[this.block];
+      if (this.arrangement ? !b : pos >= this.stopAt - 0.001) break;
+      const to = b ? b.end : loop && pos < loop.end - 0.001 ? loop.end : this.stopAt;
+      if (to - pos > 0.0005) out.push({ at, from: pos, to, part: b ? this.block : this.active, pass: this.passes });
+      this.cursor = { pos: to, at: at + Math.max(0, to - pos) };
+      pending = !!b || (!!loop && to === loop.end);
+    }
+    Object.assign(this, keep);
+    this.onChange = quiet;
+    return out.filter((s) => s.at < until).map((s) => (s.at + (s.to - s.from) > until ? { ...s, to: s.from + (until - s.at) } : s));
+  }
+
+  /** ms since 1970 when ctx time `t` is heard from the speakers */
+  heardAt(t: number): number {
+    const o = this.ctx.getOutputTimestamp?.();
+    const wait = this.out.setup.mode === "other" ? Math.max(0, this.out.setup.wait) : 0;
+    // getOutputTimestamp: which moment of the audio leaves the PC at which moment
+    if (o?.contextTime && o.performanceTime) return performance.timeOrigin + o.performanceTime + (t - o.contextTime) * 1000 + wait;
+    return performance.timeOrigin + performance.now() + (t - this.ctx.currentTime + (this.ctx.outputLatency || this.ctx.baseLatency || 0)) * 1000 + wait;
+  }
+
   private nextBlock(at: number) {
+    this.stepBlock(at);
+    queueMicrotask(() => this.onChange?.());
+  }
+
+  private stepBlock(at: number) {
     const arr = this.arrangement!;
     this.passes += 1;
-    const times = arr[this.block]?.repeats ?? 1;
-    const again = this.blockOnly || (!this.cueing && (times <= 0 || this.passes < times));
-    if (!again) {
-      this.block += 1;
+    if (!this.anotherPass(arr[this.block]?.repeats ?? 1)) {
+      this.block = this.finishing && !this.blockOnly ? arr.length : this.block + 1;
       this.passes = 0;
       this.cueing = false;
+      this.finishing = false;
     }
     const b = arr[this.block];
     if (b) this.cursor = { pos: b.start, at };
     else this.cursor = { pos: this.stopAt, at }; // the arrangement is over
-    queueMicrotask(() => this.onChange?.());
   }
 
   /** At the end of a pass of `loop`: loop again, or move on to the next loop. */
   private afterPass(loop: LiveLoop) {
+    const was = this.active;
+    this.stepLoop(loop);
+    // with no loop left the song continues from the end of this loop
+    if (this.active !== was) queueMicrotask(() => this.onChange?.());
+  }
+
+  private stepLoop(loop: LiveLoop) {
     this.passes += 1;
-    const vamp = loop.repeats <= 0 || loop.fade > 0;
-    const done = this.cueing || (!vamp && this.passes >= loop.repeats);
-    if (!done) {
+    if (this.anotherPass(loop.repeats, loop.repeats <= 0 || loop.fade > 0)) {
       this.cursor = { pos: loop.start, at: this.cursor.at };
       return;
     }
     this.cueing = false;
     this.passes = 0;
+    if (this.finishing) {
+      this.finishing = false;
+      this.active = -1;
+      this.cursor = { pos: this.stopAt, at: this.cursor.at };
+      return;
+    }
     const next = this.active + 1 < this.loops.length ? this.active + 1 : -1;
     this.active = next;
     if (next >= 0) this.cursor = { pos: this.loops[next].start, at: this.cursor.at };
-    // with no loop left the song continues from the end of this loop
-    queueMicrotask(() => this.onChange?.());
   }
 
   private startFade(at: number, seconds: number) {

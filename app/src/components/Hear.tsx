@@ -15,6 +15,8 @@ function useHeard(pid: string, what: string, rev: unknown) {
     const show = (x: Heard) => {
       if (gone) return;
       setH(x);
+      // just heard for the first time: the tablets are waiting for it too
+      if (x.state === "done") window.dispatchEvent(new CustomEvent("heard", { detail: { pid, what, x, from: latest } }));
       if (x.state === "working") timer = window.setTimeout(() => api.heard(pid, what).then(show, fail), 400);
     };
     const fail = (e: Error) => !gone && setH({ state: "error", error: e.message });

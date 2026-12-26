@@ -17,6 +17,7 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 
 | Version | Date | In short |
 |---|---|---|
+| [3.2.0](#320--2026-12-26-the-stage-on-every-tablet) | 2026-12-26 | The singer and the band follow Live mode on their own tablets, ask for things, and hear the click |
 | [3.1.0](#310--2026-12-25-a-real-stage) | 2026-12-25 | Live mode gets a stage, lyrics and the arrangement in words; icons on the stems |
 | [3.0.1](#301--2026-12-24-every-page-waits-for-you) | 2026-12-24 | Settings open over your page, a ← button, and every page keeps its place |
 | [3.0.0](#300--2026-12-24-sixteen-things-at-once) | 2026-12-24 | Faster splits, drums and vocals split further, arranging on the song page, updates inside the app |
@@ -46,6 +47,50 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 | [1.0.0](#100--2026-12-18-first-version) | 2026-12-18 | The first version: four stems, a mixer and downloads |
 
 Ideas that are not built yet are under [Still to come](#still-to-come), at the end.
+
+---
+
+## 3.2.0 · 2026-12-26: the stage on every tablet
+
+**Why:** 顾平安: "the singer uses his tab right... the arrangement that concerns the singer is mostly the
+live screen. Even other band members should be able to see the live screen except that they have limited
+controls. It's I, the main sound guy with my system, that has the main control." And: "he should be able to
+click the song he wants next... then I will accept before the song ends. If they cancel the request I should
+see request cancelled so that I won't be taken unawares." And: "he should be able to hear clicks through his
+phone", with the delay set by each person at rehearsal. The other requests are Claude's suggestions.
+
+**What we found:**
+- A click sent over Wi-Fi would stumble. So the laptop sends only the plan of the song, and each device
+  makes its own click and moves its own lyrics by a shared clock. If the Wi-Fi drops, they carry on.
+- The clock of a window and the clock of Windows drift apart while the app stays open, and in our Python
+  the time of day can be coarser than a click needs. Now the engine has one steady clock, and the laptop's
+  own window measures itself against it just like the tablets do.
+- The first readings of a phone's sound clock can be 20 ms out. The click now uses the middle one of several,
+  and plans again when they change. Before this the first click was 20 ms off, now it is within 0.2 ms.
+
+**What changed:**
+- **Tablets** in Live mode turns sharing on and shows a QR code. A tablet or phone on the same Wi-Fi opens
+  the stage in its browser. Nothing to install, and no internet needed.
+- The tablet page (`app/src/stage`) shows the stage, the song in words, the lyrics or the chords, and the next song.
+- The singer can ask for: a song next, once more, hold here, go to a part, finish after this part, the next song
+  higher, lower, faster or slower, not ready, and more or less of a sound. The band can hold, say "not ready" and
+  ask about the sound.
+- A request is a bar on the laptop with **Accept** (Y) and **Not now** (N). Taken back before an answer, it
+  says "Request cancelled" until you have seen it. Taken back after you accepted, you choose whether to
+  go back. Nothing changes by itself. A request nobody answers ends with the song or the part.
+- **In my ears** plays the click on that device, with its own volume and delay, and a small extra for a single song.
+  **Play a beat** on the laptop gives everybody a steady beat to set it to.
+- Live mode can hold a part, play it once more, or finish after it, also when no loop was set.
+- Fixed, from 3.1.0: with **Chords** on in Live mode, a song with lyrics showed its lyrics several times and could
+  hide the chords. Two parts of the page had been given the same name.
+- Sharing is a second, small server (`stage.py`) which only runs while it is on. It needs the code, can't reach the
+  library, and can't play or stop anything. **New code** sends everybody out, and **Stop sharing** closes it.
+
+**How it was checked:** the laptop's screen with a singer's and a band member's page open in real browsers on
+one computer: their place in the song within 0.2 ms of the laptop's, clicks within 0.2 ms, every kind of answer,
+cancelling before and after, late answers, a connection frozen for 9 seconds, and clocks set 7 seconds apart.
+The older features were tested again. Not tried yet: real tablets and phones, a real Wi-Fi with several
+people on it, Bluetooth earphones, and the Windows Firewall question.
 
 ---
 

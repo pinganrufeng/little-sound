@@ -41,6 +41,7 @@ app, and continue later.
 - Read the lyrics in large letters, line by line, and the song's order in words: "Intro · Verse twice · Coda"
 - Repeat a part until you are ready to go on, then land on the next bar in time
 - Control it from the keyboard, a foot pedal or a MIDI keyboard
+- Share the stage with the singer's and the band's tablets and phones. They follow the song and send requests, and you decide at the laptop
 - Send the click and guide tracks only to the band's earphones
 
 **Take a song apart**

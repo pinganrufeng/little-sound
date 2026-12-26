@@ -1,5 +1,6 @@
 // Talks to the local separation engine (127.0.0.1 only, per-launch token).
 
+import type { AskKind, DeskState, Show, TimeLine } from "./audio/stage";
 import type { Controls } from "./audio/controls";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -86,6 +87,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return r.json() as Promise<T>;
 }
 
+export const stageEvents = () => new EventSource(`${base}/api/stage/events?t=${encodeURIComponent(token)}`);
 export const fileUrl = (path: string) => `${base}/api/file?path=${encodeURIComponent(path)}&t=${encodeURIComponent(token)}`;
 export const liveUrl = (pid: string, stem: string, idx: number) => `${base}/api/projects/${pid}/live/${stem}/${idx}?t=${encodeURIComponent(token)}`;
 export const audioUrl = (pid: string, stem: string, bpm?: number | null, semitones = 0, rev = 0) =>
@@ -441,6 +443,13 @@ export const api = {
   hear: (id: string, what: string) => req<Heard>("POST", hearPath(id, what)),
   stopHearing: (id: string, what: string) => req<{ ok: boolean }>("DELETE", hearPath(id, what)),
   editHeard: (id: string, what: string, items: (Note | Chord)[] | null) => req<Heard>("PUT", hearPath(id, what), { items }),
+  /** the stage on other devices */
+  stage: () => req<DeskState>("GET", "/api/stage"),
+  stageTime: () => req<{ t: number }>("GET", "/api/stage/time"),
+  stageDo: (what: "start" | "stop" | "code") => req<DeskState>("POST", `/api/stage/${what}`, {}),
+  stagePut: (what: "show" | "time", doc: Show | TimeLine) => req<{ ok: boolean }>("POST", `/api/stage/${what}`, doc),
+  stageAnswer: (id: string, state: "accepted" | "declined" | "gone" | "undo", undo: string | null = null) => req<DeskState>("POST", "/api/stage/answer", { id, state, undo }),
+  stageExpire: (kinds: AskKind[]) => req<{ ok: boolean }>("POST", "/api/stage/expire", { kinds }),
   splitFurther: (id: string, kind: Further) => req<Job>("POST", `/api/projects/${id}/split-further/${kind}`),
   joinParts: (id: string, stem: string) => req<Project>("DELETE", `/api/projects/${id}/parts/${stem}`),
   loadCleanModel: (path: string) => req<CleanModel>("POST", "/api/clean-model", { path }),

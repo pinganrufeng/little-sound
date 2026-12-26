@@ -17,6 +17,9 @@ import { actionFor, keyId, midi, type Action } from "../audio/controls";
 import Confirm from "../components/Confirm";
 import DragOut from "../components/DragOut";
 import LoopTimeline, { barLabel, snapTime, type Grid, type Snap } from "../components/LoopTimeline";
+import { AskBars, ShareDialog, useDesk, useStageFeed } from "../components/ShareStage";
+import { GLOW, type DeskAsk, type Show } from "../audio/stage";
+import { howOften, writtenParts, type Row } from "../audio/written";
 import StageScene, { spotsFor } from "../components/StageScene";
 import StemIcon, { instrumentOf } from "../components/StemIcon";
 import TempoBox from "../components/TempoBox";
@@ -213,7 +216,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
     player.current = p;
     if (import.meta.env.DEV) (window as unknown as { __livePlayer: LivePlayer }).__livePlayer = p; // for tests
     p.onChange = () => setTick((x) => x + 1);
-    p.onEnded = () => setTick((x) => x + 1);
+    p.onEnded = () => (songOverRef.current(), setTick((x) => x + 1));
     const opening: Promise<[LiveSet, Project[]]> = solo
       ? Promise.all([api.arrange(id), api.project(id)]).then(([a, p]) => {
           const song = { ...newSong(id), loopMode: "advanced" as const, ...(a.song ?? solo.first) };
@@ -439,6 +442,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
     const pl = player.current;
     if (!pl || !song) return;
     const r = curRatio.current;
+    pl.hasBeat = !!grid;
     pl.countIn = grid ? countBeats(song.countIn) : 0;
     if (grid) pl.setMetronome(song.metronome, 60 / grid.bpm / r, grid.offset / r, song.beatsPerBar);
     else pl.setMetronome(false, 0.5, 0, 4);
@@ -459,6 +463,148 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
 
   // playhead
   const playing = player.current?.playing ?? false;
+  // ---- the stage on the singer's and the band's tablets ----
+  const [desk, setDesk] = useDesk(!solo);
+  const [sharing, setSharing] = useState(false); // the dialog
+  // the parts of the song in words: the arrangement's blocks, or the loops
+  const arranged = isAdv(song) && arrOf(song!).length > 0;
+  const rows = useMemo<(Row | null)[]>(() => {
+    if (!song) return [];
+    const secs = song.sections ?? [];
+    const named = (l: LoopDef, i: number) => l.name?.trim() || `${t.section} ${i + 1}`;
+    if (arranged)
+      return arrOf(song).map((it) => {
+        const i = secs.findIndex((x) => x.id === it.section);
+        return i < 0 ? null : { key: secs[i].id, name: named(secs[i], i), color: secs[i].color, times: it.repeats ?? 1 };
+      });
+    if (!chainOn(song)) return [];
+    return chain(song).map((l, i) => ({ key: l.id, name: isAdv(song) ? named(l, i) : l.name?.trim() || t.loopN.replace("{n}", String(i + 1)), color: l.color, times: l.repeats }));
+  }, [song, arranged, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [chords, setChords] = useState<Show["chords"]>([]);
+  const chordsOf = desk.on ? song?.pid : undefined;
+  useEffect(() => {
+    setChords([]);
+    if (!chordsOf) return;
+    let gone = false;
+    // only what is known already: listening to a song now could make the music stutter
+    const look = () => api.heard(chordsOf, "chords").then((h) => !gone && setChords(h.state === "done" ? ((h.items ?? []) as Show["chords"]) : []), () => {});
+    look();
+    const on = (e: Event) => (e as CustomEvent).detail.pid === chordsOf && look();
+    window.addEventListener("heard", on);
+    return () => {
+      gone = true;
+      window.removeEventListener("heard", on);
+    };
+  }, [chordsOf, chordsOn, proj?.rev]);
+  const comes = (doc && ((queued ? doc.songs.find((s) => s.pid === queued) : undefined) ?? doc.songs[idx + 1])) || null;
+  const show = useMemo<Show | null>(() => {
+    if (!desk.on || !doc) return null;
+    const about = (s: LiveSong) => {
+      const p = projects[s.pid];
+      return { pid: s.pid, name: p?.name ?? "…", bpm: s.bpm ?? p?.bpm ?? null, key: transposeKey(p?.key ?? null, s.semitones) };
+    };
+    const me = song ? about(song) : null;
+    const glow: Show["glow"] = {};
+    const pk = song ? peaks[song.pid] : undefined;
+    if (song && proj?.status === "done" && pk) {
+      const ids = playStems(proj);
+      const solos = ids.some((s) => song.mix[s]?.solo);
+      const steps = Math.ceil(proj.info.duration / GLOW);
+      const heard: Record<string, boolean[]> = {};
+      for (const st of ids) {
+        const m = song.mix[st];
+        if (!pk[st]?.length || m?.mute || (solos && !m?.solo)) continue;
+        const each = pk[st].length / steps;
+        for (const spot of spotsFor([instrumentOf(proj, st)])) {
+          const row = (heard[spot] ??= new Array(steps).fill(false));
+          for (let i = 0; i < steps; i++) row[i] ||= pk[st].slice(Math.floor(i * each), Math.ceil((i + 1) * each)).some((v) => v > 0.06);
+        }
+      }
+      for (const [spot, row] of Object.entries(heard)) glow[spot] = row.map((x) => (x ? "1" : "0")).join("");
+    }
+    const flats = usesFlats(proj?.key ?? null, song?.semitones ?? 0);
+    return {
+      set: doc.name,
+      songs: doc.songs.map(about),
+      current: song?.pid ?? null,
+      next: comes?.pid ?? null,
+      nextName: comes ? (projects[comes.pid]?.name ?? "") : "",
+      title: me?.name ?? "",
+      bpm: me?.bpm ?? null,
+      key: me?.key ?? null,
+      duration: proj?.info.duration ?? 0,
+      theme: settings?.theme ?? "dark",
+      parts: rows.map((r) => r?.name ?? ""),
+      rows,
+      arranged,
+      blocks: arranged && song ? arrOf(song).map((it, i) => ({ start: 0, end: 0, ...song.sections?.find((x) => x.id === it.section), name: rows[i]?.name ?? "" })).map(({ start, end, name }) => ({ start, end, name })) : null,
+      lyrics: song?.lyrics ?? [],
+      chords: chords.map(([a, b, n]) => [a, b, moveChord(n, song?.semitones ?? 0, flats)]),
+      glow,
+    };
+  }, [desk.on, doc, projects, peaks, rows, chords, comes?.pid, settings?.theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  useStageFeed(desk.on && !solo, show, player.current, curRatio.current);
+
+  const acceptAsk = (r: DeskAsk): string | null => {
+    const pl = player.current;
+    if (!pl || !doc) return null;
+    if (r.kind === "song") {
+      const before = queued ?? "-";
+      if (r.arg !== doc.current && doc.songs.some((s) => s.pid === r.arg)) pickSong(String(r.arg));
+      return before;
+    }
+    if (r.kind === "key" || r.kind === "tempo") {
+      const d = r.arg === 1 ? 1 : -1;
+      const own = r.song ? projects[r.song]?.bpm : null;
+      if (r.song && r.kind === "key") editSong(r.song, (s) => ({ ...s, semitones: Math.max(-12, Math.min(12, s.semitones + d)) }));
+      else if (r.song && own) editSong(r.song, (s) => ({ ...s, bpm: Math.round((s.bpm ?? own) + 3 * d) }));
+    } else if (r.kind === "goto") {
+      seeked.current = true;
+      if (pl.arrangement) pl.jumpToBlock(Number(r.arg));
+      else pl.jumpToLoop(Number(r.arg));
+    } else if (pl.playing) {
+      if (r.kind === "again") pl.onceMore();
+      else if (r.kind === "hold") pl.hold();
+      else if (r.kind === "finish") pl.finish();
+      else if (r.kind === "on") pl.cue();
+    }
+    setTick((x) => x + 1);
+    return null;
+  };
+  /** an accepted song was taken back, and you agree: line up what was next before */
+  const undoAsk = (r: DeskAsk) => {
+    if (queued !== r.arg) return; // you picked something else since
+    if (r.undo && r.undo !== "-" && doc?.songs.some((s) => s.pid === r.undo)) pickSong(r.undo);
+    else setQueued(null);
+  };
+  // nobody answered in time
+  const partNow = desk.on ? (player.current?.partNow() ?? -1) : -1;
+  useEffect(() => {
+    if (desk.on) api.stageExpire(["again", "hold"]).catch(() => {});
+  }, [partNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const songOver = () => {
+    if (desk.on) api.stageExpire(["song", "again", "hold", "on", "goto", "finish"]).catch(() => {});
+  };
+  const songOverRef = useRef(songOver);
+  songOverRef.current = songOver;
+  const wasSong = useRef<string | null>(null);
+  useEffect(() => {
+    const now = doc?.current ?? null;
+    if (desk.on && wasSong.current && wasSong.current !== now) {
+      songOver();
+      api.stageExpire(["key", "tempo"]).catch(() => {});
+    }
+    wasSong.current = now;
+  }, [doc?.current]); // eslint-disable-line react-hooks/exhaustive-deps
+  // an agreed song has started, or you chose another one after all: the singer sees that
+  useEffect(() => {
+    for (const r of desk.requests) {
+      if (r.kind !== "song" || !r.undo) continue;
+      if (r.arg === doc?.current && (r.state === "accepted" || r.state === "unwanted")) api.stageAnswer(r.id, "gone").then(setDesk, () => {});
+      else if (r.state === "accepted" && r.arg !== queued) api.stageAnswer(r.id, "declined").then(setDesk, () => {});
+    }
+  }, [desk.requests, doc?.current, queued]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // the screen stays on while a song plays, and between songs in Live mode
   const awake = playing || (stage && active);
   useEffect(() => {
@@ -666,7 +812,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
   };
 
   // ---- foot pedal, MIDI keyboard ----
-  const busyWithDialog = adding || !!ask || exporting || pedals;
+  const busyWithDialog = sharing || adding || !!ask || exporting || pedals;
   const doAction = (a: Action) => {
     const pl = player.current;
     if (a === "play") toggle();
@@ -889,33 +1035,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
   ) : null;
   // Live mode: the song written out in words, "Intro · Verse twice · Coda"; the same part
   // several times in a row is written once
-  const written = (() => {
-    if (!song || !stage) return [];
-    type Part = { key: string; name: string; color: string; times: number; first: number; last: number; pass: number };
-    const secs = song.sections ?? [];
-    const byArr = adv && arr.length > 0;
-    const rows = byArr
-      ? arr.map((it) => ({ sec: secs.find((x) => x.id === it.section), times: it.repeats ?? 1 }))
-      : chainOn(song)
-        ? chain(song).map((l) => ({ sec: l as LoopDef | undefined, times: l.repeats }))
-        : [];
-    const here = byArr ? blkIdx : pl?.loopsOn ? pl.active : -1;
-    const out: Part[] = [];
-    rows.forEach(({ sec, times }, i) => {
-      if (!sec) return;
-      const name = adv ? secName(sec, secs.indexOf(sec)) : sec.name?.trim() || t.loopN.replace("{n}", String(i + 1));
-      const hold = times <= 0;
-      const before = out[out.length - 1];
-      const joins = byArr && before && before.key === sec.id && before.last === i - 1 && !hold && before.times > 0;
-      const part = joins ? before : { key: sec.id, name, color: sec.color, times: 0, first: i, last: i, pass: 0 };
-      if (!joins) out.push(part);
-      if (i === here) part.pass = part.times + (pl?.passNow() ?? 0) + 1;
-      part.last = i;
-      part.times += hold ? 0 : times;
-    });
-    return out;
-  })();
-  const howOften = (n: number) => (n === 1 ? "" : n === 2 ? t.onceTwice : n <= 0 ? t.untilNext : t.timesWord.replace("{n}", String(n)));
+  const written = stage ? writtenParts(rows, arranged, arranged ? blkIdx : pl?.loopsOn ? pl.active : -1, pl?.passNow() ?? 0) : [];
   const setLoop = (lid: string, patch: Partial<LoopDef>) => song && editSong(song.pid, (s) => ({ ...s, loops: s.loops.map((l) => (l.id === lid ? { ...l, ...patch } : l)) }));
   const moveLoop = (i: number, d: number) =>
     song &&
@@ -975,6 +1095,12 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
         <button title={t.ctlHelp} onClick={() => setPedals(true)}>
           {t.ctlButton}
         </button>
+        {!solo && (
+          <button className={desk.on ? "on" : ""} title={t.shareButtonHelp} onClick={(e) => (e.currentTarget.blur(), setSharing(true))}>
+            {t.shareButton}
+            {desk.on && ` · ${desk.devices.filter((d) => d.here).length}`}
+          </button>
+        )}
         {!solo && <div className="seg" role="group" aria-label={t.modeLabel}>
           <button className={!stage ? "on" : ""} aria-pressed={!stage} title={t.designModeHelp} onClick={() => setStage(false)}>
             ✎ {t.designMode}
@@ -984,6 +1110,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
           </button>
         </div>}
       </div>
+      {desk.on && <AskBars desk={desk} setDesk={setDesk} active={active && !busyWithDialog} onAccept={acceptAsk} onUndo={undoAsk} />}
       {err && (
         <div className="error-text" onClick={() => setErr(null)} style={{ cursor: "pointer" }}>
           {err} ✕
@@ -1091,7 +1218,8 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
                     )}
                   </div>
                 )}
-                {blkSec && blkTimes !== 1 && playing && !blockOnly && (
+                {(pl?.holding || pl?.finishing) && <div className="loop-status on note">{pl.holding ? t.holdingNow : t.finishingNow}</div>}
+                {blkSec && (blkTimes !== 1 || pl?.holding) && playing && !blockOnly && (
                   <button className="cue" onClick={() => (pl?.cue(), setTick((x) => x + 1))} title="Enter">
                     {t.next} ⏎
                   </button>
@@ -1221,7 +1349,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
                       }}
                     >
                       <b>{w.name}</b>
-                      {w.times !== 1 && <span> {howOften(w.times)}</span>}
+                      {w.times !== 1 && <span> {howOften(w.times, t)}</span>}
                       {w.pass > 0 && w.times > 1 && <small>{t.passOf.replace("{a}", String(Math.min(w.pass, w.times))).replace("{b}", String(w.times))}</small>}
                     </button>
                   ))}
@@ -1229,7 +1357,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
               )}
               {stage && !!song.lyrics?.some((l) => l.text.trim()) && (
                 <StageLyrics
-                  key={song.pid}
+                  key={`words${song.pid}`}
                   t={t}
                   lines={song.lyrics}
                   pos={pos}
@@ -1237,7 +1365,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
                   block={blkIdx}
                 />
               )}
-              {chordsOn && !loading && heardAt && <ChordBar key={song.pid} {...heardAt} big={stage} onClose={() => setChordsOn(false)} />}
+              {chordsOn && !loading && heardAt && <ChordBar key={`chords${song.pid}`} {...heardAt} big={stage} onClose={() => setChordsOn(false)} />}
 
               {adv && !rack && !stage && (arr.length > 0 || (song.arrangements?.length ?? 0) > 1) && (
                 <div className="arr-strip card">
@@ -1832,6 +1960,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
         />
       )}
       {outputs && pl && <OutputsDialog player={pl} onClose={() => setOutputs(false)} />}
+      {sharing && <ShareDialog desk={desk} player={player.current} setDesk={setDesk} onClose={() => setSharing(false)} />}
       {pedals && <ControlsDialog onClose={() => setPedals(false)} />}
       {exporting && pl && song && proj && <ArrangementExport player={pl} song={song} project={proj} name={arrName} onClose={() => setExporting(false)} />}
       {ask && (

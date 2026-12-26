@@ -53,6 +53,12 @@ if (-not (Test-Path build\ffmpeg\ffmpeg.exe)) {
 }
 
 Write-Host "4/5  Engine executable" -ForegroundColor Magenta
+# the page the tablets open goes inside the engine, which serves it
+Push-Location app
+npm ci
+npm run build:stage
+if ($LASTEXITCODE -ne 0) { throw "Building the tablets' page failed" }
+Pop-Location
 Push-Location engine
 & ..\.venv\Scripts\pyinstaller littlesound-engine.spec --noconfirm --distpath ..\build\pyi --workpath ..\build\pyi-work
 Pop-Location
@@ -61,7 +67,6 @@ Move-Item build\pyi\engine build\engine
 
 Write-Host "5/5  Desktop app and installer" -ForegroundColor Magenta
 Push-Location app
-npm ci
 # two installers: the full one, and a small update for PCs that already have the models
 $Out = "$Root\build\release"
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }

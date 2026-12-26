@@ -1,6 +1,6 @@
 [package]
 name = "little-sound"
-version = "3.1.0"
+version = "3.2.0"
 description = "小音 Little Sound, an offline app for playing songs live without the whole band, by Pinganrufeng Studios"
 authors = ["Pinganrufeng Studios"]
 edition = "2021"

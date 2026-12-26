@@ -22,6 +22,7 @@ from .hearing import Hearing
 from .jobs import JobManager, default_models_dir, models_status
 from .library import Library
 from .live import LiveStore
+from .setfile import SetFiles
 from .stage import SSE, Hub
 from .updates import Updates
 
@@ -135,6 +136,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     lib = Library(data_dir)
     jobs = JobManager(lib)
     live = LiveStore(lib)
+    setfiles = SetFiles(lib, live)
     updates = Updates(lib.root, default_models_dir())
     hub = Hub(lib.root)
     imports: dict[str, dict] = {}
@@ -720,6 +722,25 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.put("/api/live/{lid}", dependencies=[api])
     def live_put(lid: str, doc: dict):
         return live.save(lid, doc)
+
+    # a whole set in one file (see setfile.py)
+    @app.get("/api/setfile", dependencies=[api])
+    def setfile_state():
+        return setfiles.state()
+
+    @app.get("/api/setfile/size/{lid}", dependencies=[api])
+    def setfile_size(lid: str):
+        return setfiles.size(lid)
+
+    @app.post("/api/setfile/{what}", dependencies=[api])
+    def setfile_do(what: str, body: dict):
+        if what == "save":
+            return setfiles.save(str(body.get("id", "")))
+        if what == "open":
+            return setfiles.open(str(body.get("path", "")))
+        if what == "cancel":
+            return setfiles.cancel()
+        raise KeyError(what)
 
     @app.delete("/api/live/{lid}", dependencies=[api])
     def live_delete(lid: str):

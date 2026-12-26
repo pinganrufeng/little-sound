@@ -2785,3 +2785,6 @@ button.icon.on-soft {
 .share-beat button {
   flex: none;
 }
+.set-path {
+  overflow-wrap: anywhere;
+}

@@ -140,6 +140,23 @@ try:
     live["songs"] = [{"pid": pid, "loops": [{"id": "a", "start": 1, "end": 3, "repeats": 2, "fade": 0, "color": "#fff"}]}]
     assert call("PUT", f"/api/live/{live['id']}", live)["songs"][0]["pid"] == pid
     assert call("GET", "/api/live")[0]["songs"] == 1
+    # the set as one file: deleted here, then opened again from the file
+    call("PUT", "/api/settings", {"output_dir": os.path.join(work, "sets")})
+    want = call("GET", f"/api/live/{live['id']}")["songs"]
+
+    def setfile(what, body):
+        s = call("POST", f"/api/setfile/{what}", body)
+        while s["state"] == "working":
+            time.sleep(0.2)
+            s = call("GET", "/api/setfile")
+        assert s["state"] == "done", s
+        return s
+
+    saved = setfile("save", {"id": live["id"]})
+    call("DELETE", f"/api/live/{live['id']}")
+    back = setfile("open", {"path": saved["path"]})
+    assert back["added"] and back["same"] == 1 and call("GET", f"/api/live/{back['set']}")["songs"] == want, back
+    print("set file:", saved, back)
     # the stage on a tablet: the page is in the package, and only opens with the code
     desk = call("POST", "/api/stage/start", {})
     assert desk["on"] and desk["urls"], desk

@@ -12,6 +12,7 @@ import ControlsDialog from "../components/ControlsDialog";
 import { LyricsEditor, StageLyrics } from "../components/Lyrics";
 import OutputsDialog from "../components/OutputsDialog";
 import { savedOutputs } from "../audio/outputs";
+import SetFile from "../components/SetFile";
 import { ChordBar, hasNotes, NotesPanel } from "../components/Hear";
 import { actionFor, keyId, midi, type Action } from "../audio/controls";
 import Confirm from "../components/Confirm";
@@ -68,6 +69,8 @@ export default function LiveView({ active }: { active: boolean }) {
   const [name, setName] = useState("");
   const [ask, setAsk] = useState<{ message: string; action: string; run: () => void } | null>(null);
 
+  const [file, setFile] = useState<{ save?: LiveSummary } | null>(null);
+
   const refresh = useCallback(() => {
     api.liveList().then(setList).catch(() => setList([]));
   }, []);
@@ -97,6 +100,9 @@ export default function LiveView({ active }: { active: boolean }) {
         <button className="primary" type="submit">
           + {t.newProject}
         </button>
+        <button type="button" title={t.setOpenHelp} onClick={() => setFile({})}>
+          {t.setOpenTitle}
+        </button>
       </form>
       <div className="live-list">
         {list && list.length === 0 && <div className="muted">{t.noLive}</div>}
@@ -110,6 +116,9 @@ export default function LiveView({ active }: { active: boolean }) {
             </div>
             <button className="primary" onClick={() => setSetId(d.id)}>
               {t.open}
+            </button>
+            <button className="ghost" title={t.setSaveHelp} disabled={!d.songs} onClick={() => setFile({ save: d })}>
+              {t.setSave}
             </button>
             <button
               className="ghost"
@@ -126,6 +135,7 @@ export default function LiveView({ active }: { active: boolean }) {
           </div>
         ))}
       </div>
+      {file && <SetFile save={file.save} onClose={() => (setFile(null), refresh())} onOpened={(lid) => (setFile(null), setSetId(lid))} />}
       {ask && <Confirm message={ask.message} action={ask.action} onNo={() => setAsk(null)} onYes={() => (setAsk(null), ask.run())} />}
     </div>
   );

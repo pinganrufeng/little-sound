@@ -313,6 +313,21 @@ export interface LyricLine {
   t?: number; // when it starts (song seconds); not set: not timed yet
 }
 
+export interface SetFileState {
+  state: "none" | "working" | "done" | "error";
+  progress?: number;
+  error?: string;
+  /** saved */
+  path?: string;
+  bytes?: number;
+  /** opened: the set's id and name here, its songs, how many were here already, and whether the set is new here */
+  set?: string;
+  name?: string;
+  songs?: number;
+  same?: number;
+  added?: boolean;
+}
+
 export interface LiveSet {
   id: string;
   name: string;
@@ -481,6 +496,12 @@ export const api = {
   liveCreate: (name: string) => req<LiveSet>("POST", "/api/live", { name }),
   liveGet: (id: string) => req<LiveSet>("GET", `/api/live/${id}`),
   liveSave: (doc: LiveSet) => req<LiveSet>("PUT", `/api/live/${doc.id}`, doc),
+  /** a whole set in one file */
+  setFile: () => req<SetFileState>("GET", "/api/setfile"),
+  setFileSize: (id: string) => req<{ bytes: number }>("GET", `/api/setfile/size/${id}`),
+  setFileSave: (id: string) => req<SetFileState>("POST", "/api/setfile/save", { id }),
+  setFileOpen: (path: string) => req<SetFileState>("POST", "/api/setfile/open", { path }),
+  setFileCancel: () => req<SetFileState>("POST", "/api/setfile/cancel", {}),
   liveDelete: (id: string) => req<{ ok: boolean }>("DELETE", `/api/live/${id}`),
   /** the song page's own sections, arrangements, tempo and levels (null: none made yet) */
   arrange: (id: string) => req<{ song: LiveSong | null }>("GET", `/api/projects/${id}/arrange`),
@@ -515,6 +536,13 @@ export async function pickModel(): Promise<string | null> {
   if (!isTauri) return window.prompt("Path of the .onnx file (development)");
   const { open } = await import("@tauri-apps/plugin-dialog");
   const r = await open({ multiple: false, filters: [{ name: "ONNX", extensions: ["onnx"] }] });
+  return typeof r === "string" ? r : null;
+}
+
+export async function pickSetFile(): Promise<string | null> {
+  if (!isTauri) return window.prompt("Path of the .littlesound file (development)");
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ multiple: false, filters: [{ name: "Little Sound", extensions: ["littlesound"] }] });
   return typeof r === "string" ? r : null;
 }
 

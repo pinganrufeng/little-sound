@@ -184,6 +184,8 @@ button.primary {
   box-shadow: var(--glow);
 }
 button.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  border-color: transparent;
   filter: brightness(1.08);
 }
 button.ghost {
@@ -202,6 +204,10 @@ button.on {
   background: var(--accent);
   color: var(--on-accent, #160632);
   border-color: var(--accent);
+}
+/* a button that is on stays lit under the pointer: its dark text needs the light background */
+button.on:hover:not(:disabled) {
+  background: var(--accent);
 }
 button.on:hover:not(:disabled) {
   background: var(--accent); /* a chosen button stays readable under the mouse */

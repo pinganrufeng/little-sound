@@ -28,6 +28,8 @@ jobs:
         run: cd app && npm ci && npm run build:stage
       - name: The app
         run: cd android && gradle --no-daemon assembleDebug lintDebug
+      - name: Room for the emulator (things of the build machine that we don't use)
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift && df -h /
       - name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,7 +43,6 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          disk-size: 3G
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
           script: bash -o pipefail -c "python scripts/test_android.py android/build/outputs/apk/debug/LittleSoundStage-debug.apk out 2>&1 | tee out.txt"

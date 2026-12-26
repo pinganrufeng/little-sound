@@ -1,0 +1,21 @@
+load: 2.86 1.30 0.48 1/1471 2562
+Performing Streamed Install
+Success
+
+ok   opens 
+ok   doesn't open an address on the internet file:///android_asset/home.html#
+ok   opens the stage 
+ok   shows the song 
+ok   the laptop sees the click is on 
+ok   the service holds the phone awake wake lock held
+ok   the back button doesn't leave while the click plays 
+ok   the screen is off 
+deep sleep asked for: Unable to go deep idle; not enabled
+dark for 60 s [7.538666666666667, 21.30259999999999, 'running', 'visible']
+ok   the sound never stopped 59.95 s of sound in 60.00 s running visible
+ok   every click came 98 beats, 0 missed, the worst 0.1 ms off
+ok   still connected to the laptop 
+ok   turned off 
+ok   finds the laptop again by itself 
+ok   no crash 
+all ok

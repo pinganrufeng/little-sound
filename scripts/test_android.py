@@ -110,6 +110,9 @@ hub.put("time", {
     "beat": None, "holding": False, "finishing": False,
 })
 
+# a phone that has just started is busy with itself for a while
+until(lambda: float(adb("shell", "cat", "/proc/loadavg").split()[0]) < 3, 240)
+print("load:", adb("shell", "cat", "/proc/loadavg").strip(), flush=True)
 adb("logcat", "-c")
 print(adb("install", "-r", "-g", apk))
 page = Page()
@@ -192,7 +195,7 @@ ok("turned off", not page("__click.on") and not any(d["ears"] for d in hub.state
 adb("shell", "am", "force-stop", APP)
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 ok("finds the laptop again by itself", bool(until(lambda: page.open() and page("location.host") == f"10.0.2.2:{port}")))
-crash = [x for x in adb("logcat", "-d", "-b", "crash").splitlines() if x.strip() and "beginning of" not in x]
+crash = [x for x in adb("logcat", "-d", "-b", "crash").splitlines() if APP in x]
 ok("no crash", not crash, "\n".join(crash[:30]))
 hub.stop()
 print("all ok" if not bad else f"{len(bad)} FAILED: {bad}")

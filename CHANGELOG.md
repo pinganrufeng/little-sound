@@ -17,6 +17,7 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 
 | Version | Date | In short |
 |---|---|---|
+| [3.3.0](#330--2026-12-26-a-set-in-one-file-and-an-app-for-the-stage) | 2026-12-26 | Save a set as one file for another PC; an Android app that keeps the click going in a pocket |
 | [3.2.0](#320--2026-12-26-the-stage-on-every-tablet) | 2026-12-26 | The singer and the band follow Live mode on their own tablets, ask for things, and hear the click |
 | [3.1.0](#310--2026-12-25-a-real-stage) | 2026-12-25 | Live mode gets a stage, lyrics and the arrangement in words; icons on the stems |
 | [3.0.1](#301--2026-12-24-every-page-waits-for-you) | 2026-12-24 | Settings open over your page, a ← button, and every page keeps its place |
@@ -47,6 +48,41 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 | [1.0.0](#100--2026-12-18-first-version) | 2026-12-18 | The first version: four stems, a mixer and downloads |
 
 Ideas that are not built yet are under [Still to come](#still-to-come), at the end.
+
+---
+
+## 3.3.0 · 2026-12-26: a set in one file, and an app for the stage
+
+**Why:** 顾平安: "how do I save a set... maybe if I want to open it in another laptop", "just like an FL Studio
+file for a project contains all its audio and flp, which you can send as a single file, and it opens on whatever
+laptop you are using so far it's the same version". And from the plan of 3.2: "how do we create a version for
+Android that shows the live section", with the click in the singer's earbuds. A browser can't do two things that
+matter on stage: keep the screen on, and keep a click going with the screen off.
+
+**What we found:**
+- A set by itself is a small text file. The songs, with their stems, are the big part: a few minutes of
+  music in every stem, stored as FLAC. So the file isn't packed any smaller; that would only take longer.
+- A page in a phone thinks it is hidden when the screen goes off. Its timers slow down to one a second, and after
+  five minutes to one a minute. The app tells the page that it can still be seen, and holds the phone awake.
+
+**What changed:**
+- **Save as one file**, next to each set in Project mode (`setfile.py`). It takes the songs with their stems, both
+  splits, loops, arrangements, volumes, lyrics, notes and chords. Tempo copies are left out, since they are made again.
+- **Open set file** adds the set. Nothing that is already there is changed: a song that is exactly the same is used
+  as it is, and one that differs is added next to it. The songs appear only when all of them are unpacked and checked,
+  so a damaged file or a cancelled one leaves nothing behind.
+- The Android app **Little Sound Stage** (`android/`), small because it shows the same page as a browser. The screen
+  stays on, the click goes on with the screen off, and it finds the laptop again by itself, even when
+  its address has changed. The delay of the earphones is kept in the app.
+- The laptop itself gives the app to Android tablets, from the page that the QR code opens. No internet needed.
+- The laptop answers when the app asks the network who is sharing. The answer has no code in it.
+
+**How it was checked:** the set file was saved in one copy of the app and opened in an empty one: every file the same, with the
+arrangement and lyrics, and it played. Then: the same set again, a changed set, a changed song, a file cut short, one wrong
+byte, a file from a newer version, names that point outside the folder, cancelling, all without a trace left behind.
+The Android app was tried on an emulated phone (Android 14) with its screen off for 400 seconds and asked into deep sleep:
+665 beats, none missed, at worst 7 ms off. Not tried yet: a real phone, Bluetooth earphones, phones that close apps
+to save the battery, and a real set carried between two laptops.
 
 ---
 

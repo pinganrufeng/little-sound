@@ -14,22 +14,9 @@ android {
         versionName version
         versionCode major * 10000 + minor * 100 + patch
     }
-    signingConfigs {
-        release {
-            // the key is never in the repository
-            storeFile file(System.getenv("STAGE_KEYSTORE") ?: "missing.jks")
-            storePassword System.getenv("STAGE_KEYSTORE_PASSWORD")
-            keyAlias "stage"
-            keyPassword System.getenv("STAGE_KEYSTORE_PASSWORD")
-        }
-    }
-    buildTypes {
-        release {
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
-            signingConfig signingConfigs.release
-        }
-    }
+    // The release version comes out unsigned. scripts/sign_android.sh signs it with the studio's
+    // key, which is never in this repository. It isn't shrunk: it is tiny, and this way it is
+    // the same code as the version tried in the emulator.
     buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

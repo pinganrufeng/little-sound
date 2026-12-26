@@ -59,6 +59,14 @@ for measuring separation without copyrighted music.
 `python scripts/make_test_song.py out/` writes a made-up song along with its true stems, so you can measure
 a split without using anyone's music.
 
+## The Android app
+
+`android/` is a small app around the same page the tablets open. Push to the branch `android` and GitHub builds it
+and tries it on an emulated phone, with its screen off for some minutes (`scripts/test_android.py`). The results go to
+the branch `android-build`. Then sign the unsigned version with `scripts/sign_android.sh` and commit
+`app/public-stage/app.apk`: the installer takes it along, and the laptop gives it to the tablets. The key is
+never in this repository. The app only has to be built again when something in `android/` changes.
+
 ## Build the installer
 
 GitHub does this. Every push to `main` that touches the code builds the installer on a Windows machine,

@@ -27,7 +27,13 @@ jobs:
       - name: The page
         run: cd app && npm ci && npm run build:stage
       - name: The app
-        run: cd android && gradle --no-daemon assembleDebug lintDebug
+        run: cd android && gradle --no-daemon assembleDebug assembleRelease lintDebug
+      - name: Keep the app
+        run: |
+          mkdir -p keep && cp -r android/build/outputs/apk/*/*.apk android/build/reports/lint-results-debug.txt keep/ || true
+          cd keep && git init -q -b android-build && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Build of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-build
       - name: Room for the emulator (things of the build machine that we don't use)
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift && df -h /
       - name: Let the emulator use the processor directly
@@ -49,7 +55,7 @@ jobs:
       - name: Keep the results
         if: always()
         run: |
-          mkdir -p keep && cp -r out out.txt android/build/outputs/apk/debug/*.apk android/build/reports/lint-results-debug.txt keep/ || true
+          rm -rf keep && mkdir -p keep && cp -r out out.txt android/build/outputs/apk/*/*.apk android/build/reports/lint-results-debug.txt keep/ || true
           cd keep && git init -q -b android-build && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Build of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-build

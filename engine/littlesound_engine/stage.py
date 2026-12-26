@@ -501,7 +501,7 @@ def stage_app(hub: Hub) -> FastAPI:
         name = path or "stage.html"
         if name not in files:  # only files that were there when it started: no way out of the folder
             raise HTTPException(404, "not found")
-        cache = "no-cache" if name.endswith(".html") else "max-age=86400"
+        cache = "no-cache" if name.endswith((".html", ".apk")) else "max-age=86400"
         kind = "application/vnd.android.package-archive" if name.endswith(".apk") else None
         return FileResponse(os.path.join(root, name), media_type=kind, headers={"Cache-Control": cache})
 

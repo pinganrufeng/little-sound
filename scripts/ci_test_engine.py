@@ -165,6 +165,7 @@ try:
     page = urllib.request.urlopen(f"{tablet}/?k={desk['code']}").read().decode()
     assets = [x.split('"')[0] for x in page.split('assets/')[1:]]
     assert len(assets) >= 2 and all(urllib.request.urlopen(f"{tablet}/assets/{x}").read() for x in assets), page
+    assert urllib.request.urlopen(f"{tablet}/app.apk").read(2) == b"PK", "the Android app is missing"
     with urllib.request.urlopen(f"{tablet}/api/events?k={desk['code']}&dev=ci&name=CI&role=singer") as r:
         said = b"".join(r.readline() for _ in range(9))
     assert b"CI song" in said, said

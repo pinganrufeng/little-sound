@@ -113,6 +113,7 @@ hub.put("time", {
 # a phone that has just started is busy with itself for a while
 until(lambda: float(adb("shell", "cat", "/proc/loadavg").split()[0]) < 3, 240)
 print("load:", adb("shell", "cat", "/proc/loadavg").strip(), flush=True)
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")  # about other apps, over ours
 adb("logcat", "-c")
 print(adb("install", "-r", "-g", apk))
 page = Page()

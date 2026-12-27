@@ -23,7 +23,7 @@ export function useWindowKeys() {
     const down = () => (mouse = true);
     const key = (e: KeyboardEvent) => {
       mouse = false;
-      const k = e.key.toLowerCase();
+      const k = (e.key ?? "").toLowerCase(); // a filled-in form sends one without a key
       if (isTauri && (k === "f5" || ((e.ctrlKey || e.metaKey) && (k === "r" || k === "p")))) e.preventDefault(); // a pedal may still use F5
     };
     const change = (e: Event) => {

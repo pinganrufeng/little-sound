@@ -42,6 +42,12 @@ def finish(job):
 
 try:
     print("health:", call("GET", "/api/health"))
+    # the overview comes with the app and can be played from any place in it
+    tutorials = call("GET", "/api/tutorials")
+    assert [v["id"] for v in tutorials if v["builtin"]] == ["1"] and len(tutorials) == 14, tutorials
+    with urllib.request.urlopen(urllib.request.Request(base + "/api/tutorials/1/video?t=ci", headers={"Range": "bytes=1000-1999"})) as r:
+        assert r.status == 206 and len(r.read()) == 1000
+    print("feedback:", call("GET", "/api/feedback"))
     item = call("POST", "/api/import/path", {"path": os.path.join(work, "mix.wav")})
     print("import:", {k: item[k] for k in ("bpm", "key")}, item["info"])
     t0 = time.time()

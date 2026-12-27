@@ -88,7 +88,7 @@ keyboard. The same applies for the section part when placing it into the arrange
 
 **How it was checked:** dragging was tried with a real mouse press, move and release: first to last, last to first, to the middle,
 outside the list, a section to the start and the end, a block forward and back, and typing in a section's name afterwards. A
-program then pressed about 1,700 random buttons, keys and sliders on every page in both languages, each time on a copy of real songs. That
+program then pressed about 2,100 random buttons, keys and sliders on every page in both languages, each time on a copy of real songs. That
 is how the last two bugs above were found. The videos were downloaded, played, deleted and downloaded again. Not tried yet:
 opening the email program on a real Windows PC, and dragging with a finger on a touch screen.
 

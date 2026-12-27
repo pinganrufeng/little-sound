@@ -19,6 +19,8 @@ You can watch them in the app: open **Settings** and press **Watch the tutorials
 | [Compare your mix](https://github.com/pinganrufeng/little-sound-downloads/releases/download/tutorials/5_compare_your_mix.mp4) | 1:21 | Your mix next to a song you admire |
 | [Quick fixes](https://github.com/pinganrufeng/little-sound-downloads/releases/download/tutorials/6_quick_fixes.mp4) | 2:04 | Blue Windows box, tablets, count-in, feedback |
 
+There is also an 80-second demo, to show to other people: [wide](https://github.com/pinganrufeng/little-sound-downloads/releases/download/tutorials/demo_no_band_tonight.mp4) and [tall, for phones](https://github.com/pinganrufeng/little-sound-downloads/releases/download/tutorials/demo_no_band_tonight_tall.mp4).
+
 The app itself is on [the newest release](https://github.com/pinganrufeng/little-sound-downloads/releases/latest).
 
 ## 中文
@@ -43,5 +45,7 @@ The app itself is on [the newest release](https://github.com/pinganrufeng/little
 | [常见问题](https://github.com/pinganrufeng/little-sound-downloads/releases/download/tutorials/6_quick_fixes.mp4) | 2:04 | Windows 蓝框、平板、预备拍、反馈 |
 
 ---
+
+还有一段 80 秒的演示视频，可以发给别人看：[横屏](https://github.com/pinganrufeng/little-sound-downloads/releases/download/tutorials/demo_no_band_tonight.mp4)、[竖屏，适合手机](https://github.com/pinganrufeng/little-sound-downloads/releases/download/tutorials/demo_no_band_tonight_tall.mp4)。
 
 Music by [Josh Woodward](https://www.joshwoodward.com): "Already There", "Let It In", "I Will Not Let You Let Me Down" ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), "Release" and "As I Am" ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The songs were changed for these videos: split into stems and mixed anew. The voice is made by a computer (Kokoro).

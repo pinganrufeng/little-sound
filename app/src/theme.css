@@ -1257,6 +1257,63 @@ button.cue {
   border-radius: 10px;
   cursor: pointer;
 }
+.setlist li.movable {
+  user-select: none;
+}
+.setlist li {
+  position: relative;
+}
+.setlist li.gap-before::before,
+.setlist li.gap-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.setlist li.gap-before::before {
+  top: 0;
+}
+.setlist li.gap-after::after {
+  bottom: 0;
+}
+/* the copy that follows the mouse (components/dragList.ts) */
+.drag-ghost {
+  position: fixed !important;
+  z-index: 60;
+  margin: 0;
+  box-sizing: border-box;
+  list-style: none;
+  pointer-events: none;
+  opacity: 0.92;
+  background: var(--bg) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--accent) !important;
+}
+li.drag-ghost {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 10px;
+}
+.drag-ghost .nm small {
+  display: block;
+  font-size: 11px;
+}
+.drag-ghost .rm,
+.drag-ghost .mover {
+  display: none;
+}
+.drag-from {
+  opacity: 0.35;
+}
+body.dragging,
+body.dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
 .setlist li:hover {
   background: var(--card-strong);
 }
@@ -1678,8 +1735,24 @@ button.icon.on-soft {
 .arr-block.playing {
   background: color-mix(in srgb, var(--loop) 38%, var(--card));
 }
-.arr-block.over {
-  box-shadow: -3px 0 0 0 var(--accent);
+.arr-block {
+  position: relative;
+}
+.arr-block.gap-before::before,
+.arr-block.gap-after::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.arr-block.gap-before::before {
+  left: -10px;
+}
+.arr-block.gap-after::after {
+  right: -5px;
 }
 .arr-block .rm {
   padding: 0 4px;
@@ -1708,9 +1781,12 @@ button.icon.on-soft {
   background: var(--card);
   cursor: grab;
 }
-.arr-sec .grip {
+.arr-sec .grip,
+.setlist .grip {
   opacity: 0.45;
   letter-spacing: -2px;
+  cursor: grab;
+  touch-action: none; /* a finger here drags; elsewhere on the row it scrolls */
 }
 .arr-sec input {
   flex: 1;
@@ -2793,4 +2869,79 @@ button.icon.on-soft {
 }
 .set-path {
   overflow-wrap: anywhere;
+}
+
+/* ---------- help: tutorials and feedback ---------- */
+.dialog.tutorials {
+  width: min(820px, 94vw);
+  max-height: 92vh;
+  outline: none;
+}
+.tutorials h2,
+.feedback h2 {
+  margin-top: 0;
+}
+.tutorials h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+}
+.tutorials video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 56vh;
+  border-radius: 14px;
+  background: #000;
+}
+.tutorial {
+  display: grid;
+  grid-template-columns: 1fr auto auto 34px;
+  gap: 10px;
+  align-items: center;
+  margin: 4px 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--card);
+}
+.tutorial.on {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.tutorial .name {
+  font-weight: 600;
+}
+.dialog.feedback {
+  outline: none;
+}
+.feedback-to {
+  margin: 14px 0 8px;
+}
+.feedback-details {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.feedback-buttons {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.tip-later {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 18px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
 }

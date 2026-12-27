@@ -34,6 +34,41 @@ export async function stayAwake(): Promise<void> {
   await invoke("stay_awake");
 }
 
+/** where feedback goes; the desktop shell opens no other address (src-tauri/src/lib.rs) */
+export const FEEDBACK_ADDRESS = "pinganrufengstudios@gmail.com";
+
+/** Open the email program with a message already started. Rejects when the computer has none. */
+export async function openFeedbackMail(subject: string, body: string): Promise<void> {
+  const url = `mailto:${FEEDBACK_ADDRESS}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(/\n/g, "\r\n"))}`;
+  if (!isTauri) {
+    location.href = url;
+    return;
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("open_feedback_mail", { url });
+}
+
+export interface FeedbackDetails {
+  version: string;
+  system: string;
+  memory_gb: number | null;
+  /** without song names and paths */
+  error: string | null;
+}
+
+export interface Tutorial {
+  id: string;
+  title: Record<"en" | "zh", string>;
+  series: Record<"en" | "zh", string>;
+  seconds: number;
+  size: number;
+  state: "none" | "downloading" | "ready";
+  done: number;
+  /** came with the app, so there is nothing to download or delete */
+  builtin: boolean;
+  error: "offline" | "damaged" | "space" | null;
+}
+
 export interface UpdateState {
   state: "idle" | "latest" | "found" | "downloading" | "ready" | "error";
   version?: string;
@@ -88,6 +123,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 }
 
 export const stageEvents = () => new EventSource(`${base}/api/stage/events?t=${encodeURIComponent(token)}`);
+export const tutorialUrl = (id: string) => `${base}/api/tutorials/${id}/video?t=${encodeURIComponent(token)}`;
 export const fileUrl = (path: string) => `${base}/api/file?path=${encodeURIComponent(path)}&t=${encodeURIComponent(token)}`;
 export const liveUrl = (pid: string, stem: string, idx: number) => `${base}/api/projects/${pid}/live/${stem}/${idx}?t=${encodeURIComponent(token)}`;
 export const audioUrl = (pid: string, stem: string, bpm?: number | null, semitones = 0, rev = 0) =>
@@ -420,6 +456,11 @@ export const api = {
   updateCheck: () => req<UpdateState>("POST", "/api/update/check"),
   updateDownload: () => req<UpdateState>("POST", "/api/update/download"),
   updateCancel: () => req<UpdateState>("POST", "/api/update/cancel"),
+  tutorials: () => req<Tutorial[]>("GET", "/api/tutorials"),
+  tutorialDownload: (id: string) => req<Tutorial[]>("POST", `/api/tutorials/${id}/download`),
+  tutorialCancel: (id: string) => req<Tutorial[]>("POST", `/api/tutorials/${id}/cancel`),
+  tutorialDelete: (id: string) => req<Tutorial[]>("DELETE", `/api/tutorials/${id}`),
+  feedback: () => req<FeedbackDetails>("GET", "/api/feedback"),
   saveSettings: (patch: Partial<Settings>) => req<Settings>("PUT", "/api/settings", patch),
   importFile: (file: File) => {
     const fd = new FormData();

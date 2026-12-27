@@ -1,6 +1,6 @@
 """Updates of the app itself, only when the user presses the button.
 
-The one thing in the app that uses the internet. It reads a small file (latest.json) on the
+Apart from the tutorial videos (tutorials.py), nothing else in the app uses the internet. It reads a small file (latest.json) on the
 public downloads page, and if there is a newer version, downloads its installer:
 - the small one (app and engine) if this PC already has the models it needs,
 - the full one otherwise.
@@ -33,6 +33,39 @@ def _open(url: str, start: int = 0):
         raise ValueError("not a safe address")
     head = {**AGENT, "Range": f"bytes={start}-"} if start else AGENT
     return urllib.request.urlopen(urllib.request.Request(url, headers=head), timeout=30)
+
+
+def fetch(f: dict, name: str, stop: threading.Event, progress) -> str:
+    """Download f (url, size, sha256) to `name`, going on from what is already there.
+    Returns ready | stopped | damaged | offline; the file only gets its name when it is right."""
+    part = name + ".part"
+    for n in range(TRIES):
+        try:
+            have = os.path.getsize(part) if os.path.exists(part) else 0
+            if have < f["size"]:
+                with _open(f["url"], have) as r, open(part, "ab" if r.status == 206 else "wb") as out:
+                    done = out.tell()
+                    while block := r.read(1 << 18):
+                        if stop.is_set():
+                            return "stopped"
+                        out.write(block)
+                        done += len(block)
+                        progress(done)
+            if os.path.getsize(part) < f["size"]:
+                raise OSError("cut off")
+            h = hashlib.sha256()
+            with open(part, "rb") as r:
+                while block := r.read(1 << 20):
+                    h.update(block)
+            if h.hexdigest() != f["sha256"]:
+                os.remove(part)  # damaged: from the start next time
+                return "damaged"
+            os.replace(part, name)
+            return "ready"
+        except OSError:
+            if stop.wait(min(2 ** n, 10)):
+                return "stopped"
+    return "offline"
 
 
 class Updates:
@@ -105,39 +138,13 @@ class Updates:
 
     def _run(self, f: dict):
         name = os.path.join(self.dir, f"LittleSound_{f['version']}_{f['sha256'][:8]}.exe")
-        part = name + ".part"
-        error = "offline"
-        for n in range(TRIES):
-            try:
-                have = os.path.getsize(part) if os.path.exists(part) else 0
-                if have < f["size"]:
-                    with _open(f["url"], have) as r, open(part, "ab" if r.status == 206 else "wb") as out:
-                        done = out.tell()
-                        while block := r.read(1 << 18):
-                            if self.stop.is_set():
-                                self.state = {**self.state, "state": "found"}  # the part stays, to carry on later
-                                return
-                            out.write(block)
-                            done += len(block)
-                            self.state = {**self.state, "done": done}
-                if os.path.getsize(part) < f["size"]:
-                    raise OSError("cut off")
-                h = hashlib.sha256()
-                with open(part, "rb") as r:
-                    while block := r.read(1 << 20):
-                        h.update(block)
-                if h.hexdigest() != f["sha256"]:
-                    os.remove(part)  # damaged: from the start next time
-                    error = "damaged"
-                    break
-                os.replace(part, name)
-                self.state = {**self.state, "state": "ready", "path": name}
-                return
-            except OSError:
-                if self.stop.wait(min(2 ** n, 10)):
-                    self.state = {**self.state, "state": "found"}
-                    return
-        self.state = {**self.state, "state": "error", "error": error}
+        end = fetch(f, name, self.stop, lambda done: self.state.update(done=done))
+        if end == "ready":
+            self.state = {**self.state, "state": "ready", "path": name}
+        elif end == "stopped":
+            self.state = {**self.state, "state": "found"}  # the part stays, to carry on later
+        else:
+            self.state = {**self.state, "state": "error", "error": end}
 
     def cancel(self) -> dict:
         self.stop.set()

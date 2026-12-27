@@ -17,13 +17,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, analysis, audio_io, compare, device, exporter, own_stems, samples, stage, timestretch
+from . import __version__, analysis, audio_io, compare, device, exporter, feedback, own_stems, samples, stage, timestretch
 from .hearing import Hearing
 from .jobs import JobManager, default_models_dir, models_status
 from .library import Library
 from .live import LiveStore
 from .setfile import SetFiles
 from .stage import SSE, Hub
+from .tutorials import Tutorials
 from .updates import Updates
 
 ALLOWED_ORIGINS = [
@@ -138,6 +139,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     live = LiveStore(lib)
     setfiles = SetFiles(lib, live)
     updates = Updates(lib.root, default_models_dir())
+    videos = Tutorials(lib.root)
     hub = Hub(lib.root)
     imports: dict[str, dict] = {}
     stem_files: dict[str, dict] = {}  # your own stems, waiting to become a song
@@ -189,6 +191,33 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
     @app.post("/api/update/cancel", dependencies=[api])
     def update_cancel():
         return updates.cancel()
+
+    # ---- help: the tutorial videos and the feedback email ------------------
+    @app.get("/api/tutorials", dependencies=[api])
+    def tutorials():
+        return videos.list()
+
+    @app.post("/api/tutorials/{vid}/download", dependencies=[api])
+    def tutorial_download(vid: str):
+        return videos.download(vid)
+
+    @app.post("/api/tutorials/{vid}/cancel", dependencies=[api])
+    def tutorial_cancel(vid: str):
+        return videos.cancel(vid)
+
+    @app.delete("/api/tutorials/{vid}", dependencies=[api])
+    def tutorial_delete(vid: str):
+        return videos.delete(vid)
+
+    @app.get("/api/tutorials/{vid}/video", dependencies=[api])
+    def tutorial_video(vid: str):
+        if not (p := videos.path(vid)):
+            raise HTTPException(404, "not downloaded")
+        return FileResponse(p, media_type="video/mp4")  # answers Range, so you can jump in it
+
+    @app.get("/api/feedback", dependencies=[api])
+    def feedback_details():
+        return feedback.details([j.to_dict() for j in jobs.jobs.values()], lib.list())
 
     # ---- the stage on other devices (see stage.py) -------------------------
     @app.get("/api/stage", dependencies=[api])
@@ -418,18 +447,18 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             except KeyError:
                 src = lib.source_path(pid)
             y = audio_io.decode(src, sr=analysis.AN_SR, mono=True)[0] if src else None
+            found = {"beat_offset": 0.0, "bpm_version": analysis.BPM_VERSION}
             if y is not None and len(y):
                 if project.get("bpm_version", 1) < analysis.BPM_VERSION:
                     # songs split before the better tempo estimate: measure again
-                    bpm = analysis.estimate_bpm(y) or bpm
-                    project["bpm"] = bpm
-                project["beat_offset"] = analysis.beat_offset(y, float(bpm))
-            else:
-                project["beat_offset"] = 0.0
-            project["bpm_version"] = analysis.BPM_VERSION
-            lib.save(project)
+                    bpm = found["bpm"] = analysis.estimate_bpm(y) or bpm
+                found["beat_offset"] = analysis.beat_offset(y, float(bpm))
+            project = lib.get(pid)  # listening took a while: the song may have changed, or be gone
+            if not project.get("bpm_fixed"):
+                project.update(found)
+                lib.save(project)
             shutil.rmtree(lib.path(pid, "tempo"), ignore_errors=True)
-        return {"bpm": bpm, "offset": project["beat_offset"]}
+        return {"bpm": project["bpm"], "offset": project["beat_offset"]}
 
     @app.put("/api/projects/{pid}/grid", dependencies=[api])
     def fix_grid(pid: str, body: GridFixIn):
@@ -450,6 +479,7 @@ def create_app(token: str, data_dir: str | None = None) -> FastAPI:
             y = audio_io.decode(src, sr=analysis.AN_SR, mono=True)[0] if src else None
             off = analysis.beat_offset(y, float(body.bpm)) if y is not None and len(y) else float(project.get("beat_offset") or 0.0) % period
         with tempo_lock:
+            project = lib.get(pid)  # as it is now: listening took a while
             project["bpm"] = round(float(body.bpm), 3)
             project["beat_offset"] = off
             project["bpm_version"] = analysis.BPM_VERSION

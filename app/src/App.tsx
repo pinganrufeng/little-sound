@@ -1,8 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ReferenceView from "./screens/Reference";
 import SamplesView from "./screens/Samples";
-import { api, connect, restartEngine, type Health, type ImportItem, type Job, type Settings } from "./api";
+import { api, connect, FEEDBACK_ADDRESS, restartEngine, type Health, type ImportItem, type Job, type Settings } from "./api";
 import { formatTime, strings, type Lang, type Strings } from "./i18n";
+import { CopyButton } from "./components/Feedback";
+import { FirstOffer } from "./components/Tutorials";
+import { useWindowKeys } from "./keys";
 import Splash from "./screens/Splash";
 import Home from "./screens/Home";
 import ProjectView from "./screens/Project";
@@ -68,6 +71,9 @@ export default function App() {
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
   const player = useRef<PlayerControls | null>(null);
   const remembered = useRef<Lang | null>(localStorage.getItem(LANG_KEY) as Lang | null);
+
+  useWindowKeys();
+  const [isNew, setIsNew] = useState(false); // somebody's first time: they had to pick a language
 
   const start = useCallback(() => {
     setFailed(null);
@@ -191,6 +197,7 @@ export default function App() {
       <Splash
         remembered={remembered.current}
         onDone={(l) => {
+          setIsNew(!remembered.current);
           setLang(l);
           setSplash(false);
         }}
@@ -218,6 +225,11 @@ export default function App() {
                 >
                   ↻ {t.retry}
                 </button>
+                <div className="row" style={{ marginTop: 16 }}>
+                  <span className="muted">{t.feedbackStuck}</span>
+                  <b>{FEEDBACK_ADDRESS}</b>
+                  <CopyButton text={FEEDBACK_ADDRESS} label={t.feedbackCopyAddress} />
+                </div>
               </div>
             ) : !ready ? (
               <div className="page muted">{t.engineStarting}</div>
@@ -238,6 +250,7 @@ export default function App() {
           </div>
           {ready && !failed && settingsOpen && <SettingsPanel onClose={closeSettings} />}
         </div>
+        {ready && isNew && <FirstOffer />}
         {ready && nowPlaying && !onProject && <MiniPlayer />}
       </div>
     </AppCtx.Provider>

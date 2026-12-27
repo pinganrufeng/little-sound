@@ -2,8 +2,8 @@
 //!
 //! Starts the bundled separation engine (a local process that only listens on
 //! 127.0.0.1), passes its port and per-launch token to the window, and stops it
-//! when the app closes. The only network use is the engine looking for an update of the
-//! app, when the user asks for it.
+//! when the app closes. The only network use is the engine getting an update of the app or a
+//! tutorial video, when the user asks for it.
 
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
@@ -162,6 +162,33 @@ fn stay_awake() {
     }
 }
 
+/// Open the computer's email program with a message to the studio already started. The user reads it
+/// and sends it; the app sends nothing. Only this address is ever opened.
+#[tauri::command]
+fn open_feedback_mail(url: String) -> Result<(), String> {
+    if !url.starts_with("mailto:pinganrufengstudios@gmail.com?") || url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
+        return Err("Not the feedback address.".into());
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(hwnd: *mut std::ffi::c_void, operation: *const u16, file: *const u16, parameters: *const u16, directory: *const u16, show: i32) -> isize;
+        }
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (open, file) = (wide("open"), wide(&url));
+        const SW_SHOWNORMAL: i32 = 1;
+        // SAFETY: both strings end in a zero and outlive the call; the other pointers may be null
+        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), open.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+        if result <= 32 {
+            return Err("No email program.".into()); // Windows answers with an error number up to 32
+        }
+    }
+    #[cfg(not(windows))]
+    Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&url).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Run an installer the engine downloaded and checked, then close: it replaces the files and
 /// opens the new version.
 #[tauri::command]
@@ -187,7 +214,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init()) // stems dragged out of the window, into a DAW
         .manage(Engine::default())
-        .invoke_handler(tauri::generate_handler![engine_info, restart_engine, install_update, stay_awake])
+        .invoke_handler(tauri::generate_handler![engine_info, restart_engine, install_update, open_feedback_mail, stay_awake])
         .setup(|app| {
             start_engine(app.handle());
             Ok(())

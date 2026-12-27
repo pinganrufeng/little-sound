@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState, type ReactNode } from "react";
 import { stemColor, stemLabel, type ArrItem, type LoopDef, type Project } from "../api";
 import { AUTO_DEFAULT, autoAt, autoKey, filterHz, type AutoParam } from "../audio/LivePlayer";
 import type { Strings } from "../i18n";
+import { gapClass, moved, startDrag } from "./dragList";
 import StemIcon from "./StemIcon";
 
 type Pt = { u: number; v: number };
@@ -92,7 +93,7 @@ export default function ArrangementRack({
   onExport: (() => void) | null; // null: the song is still loading
   newItem: (section: string) => ArrItem;
 }) {
-  const [dragOver, setDragOver] = useState<number | null>(null);
+  const [gap, setGap] = useState<number | null>(null); // where a dragged block would go
   const [param, setParam] = useState<AutoParam>("volume");
   const [whole, setWhole] = useState(false); // every block side by side
   const [renaming, setRenaming] = useState(false);
@@ -118,24 +119,18 @@ export default function ArrangementRack({
   const times = sel?.repeats ?? 1;
 
   // ---- arrangement row ----
-  const dropAt = (i: number, data: DataTransfer) => {
-    setDragOver(null);
-    const sec = data.getData("text/x-section");
-    const from = data.getData("text/x-block");
+  const row = useRef<HTMLDivElement>(null);
+  const drag = (e: React.PointerEvent<HTMLElement>, drop: (gap: number) => void) => startDrag(e, { list: () => row.current, items: ".arr-block", wraps: true, over: setGap, drop });
+  const addAt = (sec: string, i: number) => {
     const a = [...arrangement];
-    if (sec) {
-      a.splice(i, 0, newItem(sec));
-      onArrangement(a);
-      onSelect(i);
-    } else if (from !== "") {
-      const f = +from;
-      if (isNaN(f) || f === i || f === i - 1) return;
-      const [m] = a.splice(f, 1);
-      const to = f < i ? i - 1 : i;
-      a.splice(to, 0, m);
-      onArrangement(a);
-      onSelect(to);
-    }
+    a.splice(i, 0, newItem(sec));
+    onArrangement(a);
+    onSelect(i);
+  };
+  const moveBlock = (from: number, to: number) => {
+    if (to === from || to === from + 1) return onSelect(from);
+    onArrangement(moved(arrangement, from, to));
+    onSelect(from < to ? to - 1 : to);
   };
 
   return (
@@ -188,37 +183,16 @@ export default function ArrangementRack({
           <div className="muted small" style={{ marginTop: 6 }}>
             {t.arrangementHelp}
           </div>
-          <div
-            className={`arr-row ${dragOver === arrangement.length ? "over" : ""}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              if (e.target === e.currentTarget) setDragOver(arrangement.length);
-            }}
-            onDragLeave={(e) => e.target === e.currentTarget && setDragOver(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (e.target === e.currentTarget) dropAt(arrangement.length, e.dataTransfer);
-            }}
-          >
+          <div ref={row} className={`arr-row ${gap != null ? "over" : ""}`}>
             {arrangement.length === 0 && <div className="muted arr-empty">{t.arrangementEmpty}</div>}
             {arrangement.map((it, i) => {
               const s = secOf(it);
               return (
                 <div
                   key={it.id}
-                  className={`arr-block ${i === selected ? "sel" : ""} ${i === playingBlock ? "playing" : ""} ${dragOver === i ? "over" : ""}`}
+                  className={`arr-block ${i === selected ? "sel" : ""} ${i === playingBlock ? "playing" : ""} ${gapClass(gap, i, arrangement.length)}`}
                   style={{ ["--loop" as string]: s?.color ?? "#888" }}
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/x-block", String(i))}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragOver(i);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    dropAt(i, e.dataTransfer);
-                  }}
+                  onPointerDown={(e) => drag(e, (to) => moveBlock(i, to))}
                   onClick={() => onSelect(i)}
                   title={t.blockHelp}
                 >
@@ -272,7 +246,7 @@ export default function ArrangementRack({
           <h2 style={{ margin: 0 }}>{t.sections}</h2>
           {sections.length === 0 && <div className="muted">{t.noSections}</div>}
           {sections.map((s, si) => (
-            <div key={s.id} className="arr-sec" style={{ ["--loop" as string]: s.color }} draggable onDragStart={(e) => e.dataTransfer.setData("text/x-section", s.id)} title={t.sectionDragHelp}>
+            <div key={s.id} className="arr-sec" style={{ ["--loop" as string]: s.color }} onPointerDown={(e) => drag(e, (to) => addAt(s.id, to))} title={t.sectionDragHelp}>
               <span className="grip">⋮⋮</span>
               <input
                 value={s.name ?? ""}

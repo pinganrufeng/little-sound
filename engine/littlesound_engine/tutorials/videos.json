@@ -1,0 +1,212 @@
+[
+ {
+  "id": "1",
+  "file": "1_what_is_little_sound.mp4",
+  "title": {
+   "en": "What is 小音?",
+   "zh": "小音是什么？"
+  },
+  "series": {
+   "en": "Start here",
+   "zh": "从这里开始"
+  },
+  "sha256": "c5e1402f9c207e792b84153b0c4f7eb4a0d0b6c8e994682ef4a9882a3330ebd0",
+  "size": 10964550,
+  "seconds": 83
+ },
+ {
+  "id": "2a",
+  "file": "2a_your_first_split.mp4",
+  "title": {
+   "en": "Your first split",
+   "zh": "第一次分离"
+  },
+  "series": {
+   "en": "Splitting a song",
+   "zh": "分离歌曲"
+  },
+  "sha256": "8a6dd1474cd3b4c23b4e9e1d1f6824d2a9a1decd1587b743864b777959b7cb24",
+  "size": 9925842,
+  "seconds": 97
+ },
+ {
+  "id": "2b",
+  "file": "2b_after_the_split.mp4",
+  "title": {
+   "en": "What to do after the split",
+   "zh": "分离之后做什么"
+  },
+  "series": {
+   "en": "Splitting a song",
+   "zh": "分离歌曲"
+  },
+  "sha256": "610dc4aaa05d9cec80a96074f7ee03709324dc8906c3249a244571f9d7f02c1d",
+  "size": 13534593,
+  "seconds": 105
+ },
+ {
+  "id": "2c",
+  "file": "2c_the_cleaner_splitter.mp4",
+  "title": {
+   "en": "The cleaner splitter",
+   "zh": "更干净的分离"
+  },
+  "series": {
+   "en": "Splitting a song",
+   "zh": "分离歌曲"
+  },
+  "sha256": "60d9d03e8173bfa640e48a24209a9bc93fdc26f11581eb888297444aea8d92d5",
+  "size": 13341179,
+  "seconds": 103
+ },
+ {
+  "id": "3a",
+  "file": "3a_make_your_first_set.mp4",
+  "title": {
+   "en": "Make your first set",
+   "zh": "做你的第一个演出单"
+  },
+  "series": {
+   "en": "Playing live",
+   "zh": "现场演奏"
+  },
+  "sha256": "d3bb09bba46727c050e978bb0e4965b3611e5c5b3039c0afca505d2f19937dba",
+  "size": 16008392,
+  "seconds": 119
+ },
+ {
+  "id": "3b",
+  "file": "3b_loops_and_sections.mp4",
+  "title": {
+   "en": "Loops and sections",
+   "zh": "循环和段落"
+  },
+  "series": {
+   "en": "Playing live",
+   "zh": "现场演奏"
+  },
+  "sha256": "d505afe3e860218de2a4dda3b8c3cb819a85fb630df4406968986ea9d2abf54d",
+  "size": 13086641,
+  "seconds": 99
+ },
+ {
+  "id": "3c",
+  "file": "3c_arrangement_and_automation.mp4",
+  "title": {
+   "en": "Arrangement and automation",
+   "zh": "编排和自动化"
+  },
+  "series": {
+   "en": "Playing live",
+   "zh": "现场演奏"
+  },
+  "sha256": "0fc4dc54837964b63916a0ba4431e569a9d7880e7aaa17b9c1db5571176754d0",
+  "size": 10113053,
+  "seconds": 82
+ },
+ {
+  "id": "3d",
+  "file": "3d_lyrics_and_chords.mp4",
+  "title": {
+   "en": "Lyrics and chords",
+   "zh": "歌词和和弦"
+  },
+  "series": {
+   "en": "Playing live",
+   "zh": "现场演奏"
+  },
+  "sha256": "77cd47f8388c5c50c63d1e9357624cb730de8f2b6b91c4cf6141e7772c27fcbf",
+  "size": 13032360,
+  "seconds": 104
+ },
+ {
+  "id": "3e",
+  "file": "3e_show_time.mp4",
+  "title": {
+   "en": "Show time",
+   "zh": "上台了"
+  },
+  "series": {
+   "en": "Playing live",
+   "zh": "现场演奏"
+  },
+  "sha256": "978d8a98b6e78a3ad1b4e107728f70633972f7a66737485397c6aa81b1d216ac",
+  "size": 14852237,
+  "seconds": 99
+ },
+ {
+  "id": "3f",
+  "file": "3f_the_singers_tablet.mp4",
+  "title": {
+   "en": "The singer's tablet",
+   "zh": "歌手的平板"
+  },
+  "series": {
+   "en": "Playing live",
+   "zh": "现场演奏"
+  },
+  "sha256": "3b2685cb7bee712e479ec77308fd538b43c97c535e41e4d482bb02ea0d51ce67",
+  "size": 18137340,
+  "seconds": 107
+ },
+ {
+  "id": "3g",
+  "file": "3g_save_the_set_as_one_file.mp4",
+  "title": {
+   "en": "Save the set as one file",
+   "zh": "把演出单存成一个文件"
+  },
+  "series": {
+   "en": "Playing live",
+   "zh": "现场演奏"
+  },
+  "sha256": "4595ca443299a6dcda74d366496ce6fe3a25b235d0427f55bf087811a21b9683",
+  "size": 6803058,
+  "seconds": 71
+ },
+ {
+  "id": "4",
+  "file": "4_make_a_sample_kit.mp4",
+  "title": {
+   "en": "Make a sample kit",
+   "zh": "做一个采样包"
+  },
+  "series": {
+   "en": "More",
+   "zh": "更多"
+  },
+  "sha256": "fe10c3b7114908e8c7cd44e227b0ea438c2b3b67dd5739f75f000a06db2f3779",
+  "size": 9147963,
+  "seconds": 85
+ },
+ {
+  "id": "5",
+  "file": "5_compare_your_mix.mp4",
+  "title": {
+   "en": "Compare your mix",
+   "zh": "对比你的混音"
+  },
+  "series": {
+   "en": "More",
+   "zh": "更多"
+  },
+  "sha256": "2d8995533283c0cfad2f7777ea07617fa1938f5cc5a833f7f1279886bed515d6",
+  "size": 8786081,
+  "seconds": 81
+ },
+ {
+  "id": "6",
+  "file": "6_quick_fixes.mp4",
+  "title": {
+   "en": "Quick fixes",
+   "zh": "常见问题"
+  },
+  "series": {
+   "en": "More",
+   "zh": "更多"
+  },
+  "sha256": "6d5883aad35f68d156a915407c09d76b2643d8a792a99199eb8f3b5add888bf7",
+  "size": 10301376,
+  "seconds": 89
+ }
+]

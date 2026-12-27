@@ -8,6 +8,7 @@ import { autoBounds } from "../audio/bounds";
 import ArrangementExport from "../components/ArrangementExport";
 import ArrangementRack from "../components/ArrangementRack";
 import { moveChord, usesFlats } from "../audio/names";
+import { gapClass, moved, startDrag } from "../components/dragList";
 import ControlsDialog from "../components/ControlsDialog";
 import { LyricsEditor, StageLyrics } from "../components/Lyrics";
 import OutputsDialog from "../components/OutputsDialog";
@@ -25,6 +26,7 @@ import StageScene, { spotsFor } from "../components/StageScene";
 import StemIcon, { instrumentOf } from "../components/StemIcon";
 import TempoBox from "../components/TempoBox";
 import { formatTime, type Strings } from "../i18n";
+import { forSlider, typingIn } from "../keys";
 
 const LOOP_COLORS = ["#ff6fb5", "#ffb84d", "#4dd4ff", "#8cf26a", "#c77dff", "#ff7a59", "#5ef0c8", "#ffe156", "#7d9cff", "#ff9ee0"];
 const BUSY = ["queued", "decoding", "separating", "saving"];
@@ -739,6 +741,8 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
   };
 
   // move a song up or down the set list
+  const songList = useRef<HTMLOListElement>(null);
+  const [songGap, setSongGap] = useState<number | null>(null); // where a dragged song would go
   const moveSong = (pid: string, d: number) =>
     edit((doc) => {
       const songs = [...doc.songs];
@@ -851,8 +855,7 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable) return;
+      if (typingIn(e.target) || forSlider(e)) return;
       if (busyWithDialog) return;
       const pl = player.current;
       // a key you gave to a pedal comes first; holding the pedal down counts once
@@ -1863,34 +1866,32 @@ export function SetView({ id, active, onClose, onGone, solo }: { id: string; act
             }}
             aria-label={t.findSong}
           />
-          <ol>
+          <ol ref={songList}>
             {doc.songs.map((s, i) => {
               const p = projects[s.pid];
               if (!matches(s)) return null;
               return (
                 <li
                   key={s.pid}
-                  className={[s.pid === doc.current ? "current" : s.pid === queued ? "queued" : "", s.pid === moving ? "moving" : ""].join(" ")}
+                  className={[s.pid === doc.current ? "current" : s.pid === queued ? "queued" : "", s.pid === moving ? "moving" : "", stage || find ? "" : "movable", gapClass(songGap, i, doc.songs.length)].join(" ")}
                   title={stage ? undefined : t.moveSongHelp}
                   onDoubleClick={() => !stage && !find && setMoving(moving === s.pid ? null : s.pid)}
-                  draggable={!stage && !find}
-                  onDragStart={(e) => e.dataTransfer.setData("text/x-song", String(i))}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    const from = +e.dataTransfer.getData("text/x-song");
-                    if (isNaN(from) || from === i) return;
-                    edit((d) => {
-                      const songs = [...d.songs];
-                      const [m] = songs.splice(from, 1);
-                      songs.splice(i, 0, m);
-                      return { ...d, songs };
-                    });
-                  }}
+                  onPointerDown={(e) =>
+                    !stage &&
+                    !find &&
+                    startDrag(e, {
+                      list: () => songList.current,
+                      items: "li",
+                      over: setSongGap,
+                      drop: (to) => to !== i && to !== i + 1 && edit((d) => ({ ...d, songs: moved(d.songs, d.songs.findIndex((x) => x.pid === s.pid), to) })),
+                    })
+                  }
                   onClick={() => {
                     pickSong(s.pid);
                     setFind("");
                   }}
                 >
+                  {!stage && !find && <span className="grip">⋮⋮</span>}
                   <span className="n">{i + 1}</span>
                   <span className="nm">
                     {p?.name ?? "…"}

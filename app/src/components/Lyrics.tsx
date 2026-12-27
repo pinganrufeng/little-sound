@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { LoopDef, LyricLine } from "../api";
 import { isSung, lineAt, lyricsText, retext, sungOrder } from "../audio/lyrics";
 import { formatTime, type Strings } from "../i18n";
+import { forSlider, typingIn } from "../keys";
 
 const EARLY = 0.25; // seconds: a line lights up just before it is sung
 
@@ -83,7 +84,7 @@ export function LyricsEditor({
   useEffect(() => {
     if (!on) return;
     const k = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (typingIn(e.target) || forSlider(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();

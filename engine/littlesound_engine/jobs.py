@@ -246,6 +246,9 @@ class JobManager:
                     job.state = "paused"
                     job.eta = None
             except Exception as e:  # report, keep the queue going
+                if job.cancel_event.is_set():  # its song was deleted while it ran: that's no error
+                    self._cancelled(job)
+                    continue
                 traceback.print_exc()
                 job.state = "error"
                 job.error = str(e)

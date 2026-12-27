@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { api, installUpdate, isTauri, pickFolder, pickModel, THEMES, type Settings, type UpdateState } from "../api";
 import Confirm from "../components/Confirm";
+import FeedbackDialog from "../components/Feedback";
+import TutorialsDialog from "../components/Tutorials";
 import { formatBytes } from "../i18n";
 import { FormatPicker } from "../components/ExportDialogs";
 
@@ -39,6 +41,8 @@ export default function SettingsView() {
             </div>
           </div>
         </section>
+
+        <HelpCard />
 
         <section className="card">
           <h2>{t.defaultFormat}</h2>
@@ -151,6 +155,31 @@ export default function SettingsView() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** The tutorial videos, and a way to reach the studio. */
+function HelpCard() {
+  const { t } = useApp();
+  const [open, setOpen] = useState<"tutorials" | "feedback" | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  return (
+    <section className="card">
+      <h2>{t.help}</h2>
+      {(["tutorials", "feedback"] as const).map((x) => (
+        <div className="field" key={x}>
+          <span className="muted">{t[x]}</span>
+          <div>
+            <button onClick={() => setOpen(x)}>{x === "tutorials" ? `▶ ${t.tutorialsOpen}` : `✉ ${t.feedbackOpen}`}</button>
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+              {x === "tutorials" ? t.tutorialsNote : t.feedbackNote}
+            </div>
+          </div>
+        </div>
+      ))}
+      {open === "tutorials" && <TutorialsDialog onClose={close} />}
+      {open === "feedback" && <FeedbackDialog onClose={close} />}
+    </section>
   );
 }
 

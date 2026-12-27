@@ -8,6 +8,7 @@ import { Mixer, type StemState } from "../audio/Mixer";
 import Waveform from "../components/Waveform";
 import { DownloadAllDialog, DownloadDialog } from "../components/ExportDialogs";
 import { formatEta, formatTime } from "../i18n";
+import { typingIn } from "../keys";
 import TempoBox from "../components/TempoBox";
 import ShiftPanel from "../components/ShiftPanel";
 import Confirm from "../components/Confirm";
@@ -293,7 +294,7 @@ export default function ProjectView({ id, active = true }: { id: string; active?
   // space bar plays and pauses
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (active && mixing && e.code === "Space" && !(e.target instanceof HTMLInputElement) && !download && !downloadAll) {
+      if (active && mixing && e.code === "Space" && !typingIn(e.target) && !download && !downloadAll) {
         e.preventDefault();
         toggle();
       }

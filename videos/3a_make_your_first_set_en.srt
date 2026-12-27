@@ -1,0 +1,63 @@
+1
+00:00:03,450 --> 00:00:08,742
+You know, a playlist only plays songs. But a set is ready for a performance.
+
+2
+00:00:09,017 --> 00:00:15,315
+Every song in it remembers its own tempo, its own key, and which instrument you're playing yourself.
+
+3
+00:00:16,017 --> 00:00:21,457
+So, let's make one. Open Project mode, and type a name, like Friday Night.
+
+4
+00:00:21,983 --> 00:00:25,599
+Then press New project, and there it is, your empty set.
+
+5
+00:00:26,117 --> 00:00:30,153
+Now press Add songs. These are the songs you've already split.
+
+6
+00:00:30,683 --> 00:00:36,677
+Pick the ones you need, and don't worry about space, because one set can hold up to fifty songs.
+
+7
+00:00:37,683 --> 00:00:41,565
+If you want to change the order, just drag a song up or down.
+
+8
+00:00:42,083 --> 00:00:46,268
+Okay, now click the first song, and let's get it ready for the stage.
+
+9
+00:00:49,450 --> 00:00:54,910
+Say the singer needs a lower key. You change it here, and the tempo stays the same.
+
+10
+00:00:58,683 --> 00:01:05,198
+Or maybe the song feels too fast. Then bring the tempo down, and this time, it's the pitch that stays.
+
+11
+00:01:08,950 --> 00:01:14,967
+Now, if you have a guitar player with you, you don't need the guitar in the song. So, mute it here.
+
+12
+00:01:20,150 --> 00:01:26,703
+Next, the count-in. You get four or eight clicks before the music starts, so everybody comes in together.
+
+13
+00:01:33,183 --> 00:01:35,485
+Then you do the same for the other songs.
+
+14
+00:01:37,550 --> 00:01:44,978
+And when you've finished, press Prepare all. The app makes all the tempo and key changes now, so there's no waiting on stage.
+
+15
+00:01:45,483 --> 00:01:50,306
+Oh, and don't go looking for a save button. The set saves itself while you work.
+
+16
+00:01:51,383 --> 00:01:55,738
+Next, we'll take a chorus, and make it repeat for as long as you want.

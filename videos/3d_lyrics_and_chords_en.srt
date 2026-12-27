@@ -1,0 +1,51 @@
+1
+00:00:02,850 --> 00:00:07,498
+On stage, the singer needs the words, and you, well, you need the chords.
+
+2
+00:00:08,017 --> 00:00:14,945
+So, open your song in Design, scroll down to Lyrics, and paste the words. One line for each line you sing.
+
+3
+00:00:15,450 --> 00:00:21,006
+Now we have to tell the app when each line starts. Press Time the lines, and play the song.
+
+4
+00:00:21,083 --> 00:00:26,474
+Then, every time a new line begins, you press the down arrow. Like this.
+
+5
+00:00:45,617 --> 00:00:50,255
+If you press too early, no problem. The up arrow takes you back one line.
+
+6
+00:00:50,417 --> 00:00:56,188
+One small tip. If the song has loops, or an arrangement, switch them off while you do this.
+
+7
+00:00:56,350 --> 00:00:59,513
+Afterwards, the words follow your loops by themselves.
+
+8
+00:01:00,017 --> 00:01:06,008
+Now, the chords. Press Chords, and the app listens to the song, and writes them down for you.
+
+9
+00:01:10,283 --> 00:01:13,421
+It can be wrong, though, so play along once, and check.
+
+10
+00:01:13,950 --> 00:01:18,883
+If you find a wrong one, press the pencil, click the chord, and type the right name.
+
+11
+00:01:19,383 --> 00:01:23,688
+The words, the times, and your corrections are all saved with the song.
+
+12
+00:01:24,217 --> 00:01:28,733
+And when you switch to Live, there they are, big enough to read from the keyboard.
+
+13
+00:01:39,883 --> 00:01:41,573
+Next, it's show time.

@@ -1,0 +1,51 @@
+1
+00:00:02,850 --> 00:00:09,626
+Say you like a song, but tonight, you want it shorter, and you want to open with the chorus. You can do that.
+
+2
+00:00:10,983 --> 00:00:16,109
+First, mark your sections, like we did in the last video, and then press Arrangement.
+
+3
+00:00:16,617 --> 00:00:20,979
+Your sections are here on the right. Drag them in, in the order you want.
+
+4
+00:00:21,417 --> 00:00:25,338
+And you can use the same one again, as many times as you like.
+
+5
+00:00:25,850 --> 00:00:33,039
+Now each of these is called a block. A block can play once, or twice, or it can hold, until you press Enter.
+
+6
+00:00:33,817 --> 00:00:39,608
+Okay, now click a block, and look down here. This line is the volume of one stem.
+
+7
+00:00:40,117 --> 00:00:43,262
+Click to add a point, and then drag it up, or down.
+
+8
+00:00:43,483 --> 00:00:48,310
+So here, I'm bringing the drums down, and then the voice has a lot more room.
+
+9
+00:00:52,283 --> 00:00:56,536
+There are ready-made shapes too, so you don't have to draw a fade by hand.
+
+10
+00:00:57,217 --> 00:01:02,282
+And if you want to try another version, press Copy. The first one stays as it is.
+
+11
+00:01:02,783 --> 00:01:09,415
+Like everything else in a set, it saves itself. But if you want it as one audio file, press Export.
+
+12
+00:01:09,917 --> 00:01:15,235
+You get the song just the way you arranged it, without the count-in, and without the click.
+
+13
+00:01:16,217 --> 00:01:18,666
+Next, let's put the words on the screen.

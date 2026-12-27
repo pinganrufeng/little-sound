@@ -1,0 +1,35 @@
+1
+00:00:02,850 --> 00:00:09,432
+Your set already saves itself on this laptop. But what if the laptop dies, right before the show?
+
+2
+00:00:09,950 --> 00:00:15,463
+So, let's make a copy you can carry. Go to your list of sets, and press Save as one file.
+
+3
+00:00:15,983 --> 00:00:22,304
+This one file has everything in it. The songs, the stems, the loops, the lyrics, the chords, all of it.
+
+4
+00:00:22,817 --> 00:00:26,273
+It can get quite big, so the app tells you the size first.
+
+5
+00:00:26,783 --> 00:00:31,437
+Then you choose where it goes, press Save, and copy it to a USB stick.
+
+6
+00:00:32,350 --> 00:00:40,206
+Now, on the other laptop, install the same version of 小音, open Project mode, and press Open set file.
+
+7
+00:00:40,717 --> 00:00:43,734
+Pick the file, and there's your set, ready to play.
+
+8
+00:00:52,883 --> 00:00:58,592
+And if a different version of it is already there, the app keeps both. Nothing gets replaced.
+
+9
+00:00:59,117 --> 00:01:06,672
+My advice? Do this the night before every show, and open it once on the second laptop. Just to be sure.

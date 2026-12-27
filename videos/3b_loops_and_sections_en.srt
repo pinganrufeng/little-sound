@@ -1,0 +1,51 @@
+1
+00:00:02,850 --> 00:00:10,088
+Imagine the crowd is singing along, and you want that chorus just one more time. Well, that's what a loop is for.
+
+2
+00:00:11,750 --> 00:00:17,426
+So, open your song in Design, and make sure Loops is on, right here above the waveform.
+
+3
+00:00:17,950 --> 00:00:22,105
+Now drag across the bar ruler, over the part you want to repeat.
+
+4
+00:00:22,617 --> 00:00:27,546
+See how it lands exactly on the bar lines? That's what keeps the repeat in time.
+
+5
+00:00:28,117 --> 00:00:31,927
+Give it a name, like Chorus, and choose how many times it plays.
+
+6
+00:00:32,450 --> 00:00:40,374
+But maybe you don't know how many times you'll need. Then choose Until cue, and it goes round and round until you press Enter.
+
+7
+00:00:40,850 --> 00:00:45,243
+Listen. It comes to the end, and goes straight back to the start.
+
+8
+00:00:53,317 --> 00:00:59,423
+Now I press Enter. It doesn't cut. It finishes the pass, and then the song moves on.
+
+9
+00:01:02,583 --> 00:01:06,499
+You can make several loops, and jump between them with the number keys.
+
+10
+00:01:07,017 --> 00:01:15,270
+Now, there's another choice here, called Sections. With sections, you mark the parts of the song. The intro, the verse, the chorus.
+
+11
+00:01:16,250 --> 00:01:25,018
+So, which one do you need? If you only want to repeat something, use a loop. If you want to change the order of the song, use sections.
+
+12
+00:01:25,550 --> 00:01:31,180
+And both are saved with the song, inside this set, so you don't lose anything when you switch.
+
+13
+00:01:31,650 --> 00:01:35,649
+In the next one, we'll take these sections and put them in a new order.

@@ -1,0 +1,55 @@
+1
+00:00:02,850 --> 00:00:09,638
+Guitar and piano are the hardest instruments to pull apart, because they live in the same place in the sound.
+
+2
+00:00:10,617 --> 00:00:13,276
+Listen to the guitar from the normal split.
+
+3
+00:00:19,150 --> 00:00:22,559
+And now, the same few bars from the cleaner split.
+
+4
+00:00:28,417 --> 00:00:34,476
+So, how do you get it? It uses a different model, called BS-RoFormer SW.
+
+5
+00:00:34,983 --> 00:00:40,701
+Now, I need to be clear about this. That model isn't ours, and it doesn't come with 小音.
+
+6
+00:00:41,217 --> 00:00:47,708
+The people who made it haven't published a licence, so whether you get it and use it, well, that's your own decision.
+
+7
+00:00:48,217 --> 00:00:55,795
+What the app needs is the six stem version, as one file that ends in dot onnx. It's about seven hundred megabytes.
+
+8
+00:00:56,317 --> 00:01:01,017
+Once you have the file, open Settings, and scroll down to Cleaner splitter.
+
+9
+00:01:01,517 --> 00:01:07,043
+Press Load model, choose your file, and then give it a minute, until it says Ready to use.
+
+10
+00:01:07,550 --> 00:01:12,327
+Your computer needs eight gigabytes of memory for this, so keep that in mind.
+
+11
+00:01:13,417 --> 00:01:19,667
+Now go back to your song, and press Cleaner split. The app tells you how long it will take, before you start.
+
+12
+00:01:20,517 --> 00:01:24,152
+It is slow, but you can pause it, and carry on another time.
+
+13
+00:01:24,750 --> 00:01:28,480
+And don't worry about your first split. The app keeps both.
+
+14
+00:01:28,983 --> 00:01:34,039
+So, switch between them while the song plays, and just keep the one your ears like better.

@@ -1,0 +1,38 @@
+# Puts the tutorial videos of this branch on the public downloads page, in the release "tutorials".
+# The app downloads them from there and checks them against its own list
+# (engine/littlesound_engine/tutorials/videos.json), so never change a video under the same name.
+# To add or redo one: commit it here under a new name, with its subtitles, and push.
+name: Tutorial videos
+
+on:
+  push:
+    branches: [tutorial-videos]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TO: ${{ github.repository_owner }}/little-sound-downloads
+      TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload what is new
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::DOWNLOADS_TOKEN is not set"; exit 1; fi
+          export GH_TOKEN=$(printf %s "$TOKEN" | tr -d '[:space:]"')
+          title="Tutorials · 教程"
+          # not "latest": the app looks for its updates in the latest release
+          if gh release view tutorials -R "$TO" >/dev/null 2>&1; then
+            gh release edit tutorials -R "$TO" --title "$title" --notes-file notes.md --latest=false
+          else
+            gh release create tutorials -R "$TO" --title "$title" --notes-file notes.md --latest=false
+          fi
+          gh release view tutorials -R "$TO" --json assets --jq '.assets[] | "\(.name) \(.size)"' > there.txt
+          for f in videos/*; do
+            grep -qxF "$(basename "$f") $(stat -c %s "$f")" there.txt || gh release upload tutorials "$f" -R "$TO" --clobber
+          done
+          gh release view -R "$TO" --json tagName --jq '"latest is still \(.tagName)"'

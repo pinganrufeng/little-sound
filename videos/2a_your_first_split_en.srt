@@ -1,0 +1,67 @@
+1
+00:00:02,850 --> 00:00:07,297
+Alright, let's split your first song. It's really just a few clicks.
+
+2
+00:00:07,817 --> 00:00:12,786
+First, drag a song onto the Home page, or press Browse files, and pick one.
+
+3
+00:00:13,450 --> 00:00:18,398
+Now, before you start, look here, next to Split with. You've got three choices.
+
+4
+00:00:18,917 --> 00:00:24,282
+Quick takes about half the time, but the drums and the bass come out a little less clean.
+
+5
+00:00:24,783 --> 00:00:27,004
+Normal is the one I'd start with.
+
+6
+00:00:27,517 --> 00:00:31,410
+And Cleaner needs an extra file, so that one has its own video.
+
+7
+00:00:31,917 --> 00:00:34,549
+Okay, now press Split, and let it work.
+
+8
+00:00:35,050 --> 00:00:41,562
+I have to be honest with you, though. This is heavy work, and on a normal laptop, one song can take a while.
+
+9
+00:00:42,350 --> 00:00:47,954
+But you don't have to sit and wait. Press Listen now, and you can hear the song while it's still splitting.
+
+10
+00:00:52,817 --> 00:00:56,263
+You can also pause it, close the app, and carry on later.
+
+11
+00:00:56,750 --> 00:01:01,286
+And when it's done, open the song. Each of these parts is called a stem.
+
+12
+00:01:02,950 --> 00:01:05,270
+Solo lets you hear one stem alone…
+
+13
+00:01:08,650 --> 00:01:10,250
+and mute takes it away.
+
+14
+00:01:13,017 --> 00:01:20,055
+Now, no splitter is perfect, so you may still hear a little of one instrument inside another. That's normal.
+
+15
+00:01:20,583 --> 00:01:25,269
+To save the stems, press Download all, choose a format, and then press Save.
+
+16
+00:01:25,783 --> 00:01:29,628
+And if you only need the chorus, you can save just those bars.
+
+17
+00:01:30,283 --> 00:01:34,012
+Next, we'll see what else you can do once a song is split.

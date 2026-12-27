@@ -1,0 +1,63 @@
+1
+00:00:02,850 --> 00:00:09,542
+Okay, so something isn't working. Don't panic. Here are the problems you're most likely to meet.
+
+2
+00:00:10,050 --> 00:00:15,883
+When you install 小音, Windows may show you a blue box, saying it protected your PC.
+
+3
+00:00:16,383 --> 00:00:24,406
+That's because the app isn't signed yet. So, if you got it from our own download page, click More info, and then Run anyway.
+
+4
+00:00:24,917 --> 00:00:31,114
+Next, a tablet that won't connect. First, check that both of them are on the same Wi-Fi.
+
+5
+00:00:31,617 --> 00:00:37,913
+Hotels and public places often keep devices apart, so use a phone's hotspot instead.
+
+6
+00:00:38,417 --> 00:00:42,632
+And if Windows asks whether Little Sound can use the network, say Allow.
+
+7
+00:00:43,117 --> 00:00:49,022
+Now, this one happens with slow songs. The count-in is twice as fast as the music.
+
+8
+00:00:53,283 --> 00:00:58,962
+The app just heard the tempo double. So press this button, the one with a half on it, and it's fixed.
+
+9
+00:01:06,250 --> 00:01:12,702
+If a split takes too long, press Pause, and carry on tonight, while you sleep. What's finished is kept.
+
+10
+00:01:13,217 --> 00:01:19,645
+And if something still feels wrong, open Settings, and check for updates. Maybe we've fixed it already.
+
+11
+00:01:20,150 --> 00:01:24,738
+Your songs and your sets stay where they are, so you can update without worrying.
+
+12
+00:01:25,250 --> 00:01:31,981
+Still not right? Okay, then tell us about it. It's right here in Settings: press Send feedback.
+
+13
+00:01:32,050 --> 00:01:39,834
+Say what it's about, and the app starts an email for you. The version and the last error are already in it, so you don't have to look for them.
+
+14
+00:01:40,350 --> 00:01:46,660
+Your song names and your folders are left out. And nothing is sent until you press Send yourself.
+
+15
+00:01:46,983 --> 00:01:52,703
+And if no email opens, that's fine. Just copy the address, and write to us from your phone.
+
+16
+00:01:53,217 --> 00:01:58,971
+Oh, and if nothing is broken, but you've got an idea, well, we'd love to hear that too.

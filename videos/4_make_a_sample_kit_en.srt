@@ -1,0 +1,43 @@
+1
+00:00:02,850 --> 00:00:09,102
+So, there's a really nice snare inside this song, and I want to use it. Let's take it out.
+
+2
+00:00:09,617 --> 00:00:12,888
+Open Sample, and pick a song you've already split.
+
+3
+00:00:13,417 --> 00:00:20,260
+Then choose which stem to look in, and what you're looking for. Single hits, or loops of one, two, or four bars.
+
+4
+00:00:20,783 --> 00:00:24,762
+The app listens through the whole stem, and these are the sounds it found.
+
+5
+00:00:25,283 --> 00:00:30,696
+Click one to hear it. And if you like it, press the plus, and it goes into your kit.
+
+6
+00:00:33,750 --> 00:00:40,074
+Now, a small trick. If you split the drums on the song page first, every drum comes out much cleaner.
+
+7
+00:00:41,650 --> 00:00:47,911
+And if you see, something sounds with it, listen carefully, because there's another instrument in that sample.
+
+8
+00:00:49,083 --> 00:00:54,773
+Loops work the same way. They're cut right on the bar lines, so they go round without a jump.
+
+9
+00:01:02,950 --> 00:01:06,494
+When your kit is ready, give it a name, and press Save kit.
+
+10
+00:01:07,017 --> 00:01:12,590
+You get a folder of wave files, ready for FL Studio, or any sampler you like.
+
+11
+00:01:13,117 --> 00:01:20,450
+Oh, and one more thing. If the song belongs to somebody else, ask for permission before you release anything with it.

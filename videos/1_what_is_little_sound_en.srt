@@ -1,0 +1,47 @@
+1
+00:00:02,850 --> 00:00:08,796
+Okay, picture this. You have a singer, you have a keyboard, but you don't have the whole band.
+
+2
+00:00:09,317 --> 00:00:13,522
+Well, that's exactly the problem that started 小音, Little Sound.
+
+3
+00:00:14,117 --> 00:00:21,214
+So, what does it do? It takes a song apart, into the vocals, the drums, the bass, and the other instruments.
+
+4
+00:00:21,717 --> 00:00:26,730
+Then you mute the part that you play yourself, and the rest of the song plays along with you.
+
+5
+00:00:29,883 --> 00:00:35,960
+Now, let me show you around. This is the Home page, and it's where you drop a song to split it.
+
+6
+00:00:36,483 --> 00:00:40,914
+Everything you split goes into History, so you can always come back to it.
+
+7
+00:00:41,417 --> 00:00:46,265
+Then there's Project mode. This is where you build a set, and play it live.
+
+8
+00:00:54,450 --> 00:00:59,679
+If you make beats, you'll like Sample. It finds drum hits and loops inside your songs.
+
+9
+00:01:00,183 --> 00:01:05,366
+And Reference puts your own mix next to a song you admire, so you can hear the difference.
+
+10
+00:01:05,883 --> 00:01:11,017
+By the way, everything runs on your own computer. Your songs are never uploaded.
+
+11
+00:01:11,550 --> 00:01:16,495
+And you don't have to worry about saving, either. Your songs and your sets stay in the app.
+
+12
+00:01:16,750 --> 00:01:20,554
+So, that's the tour. Next, let's split your first song.

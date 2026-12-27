@@ -1,0 +1,51 @@
+1
+00:00:02,850 --> 00:00:07,095
+So, your song is split. Now, this is where it gets interesting.
+
+2
+00:00:07,617 --> 00:00:12,526
+First, you can split the drums again, into kick, snare, hats, and toms.
+
+3
+00:00:13,050 --> 00:00:20,392
+The vocals can become a lead voice and backing vocals, and the instrumental can become guitar, piano, and the rest.
+
+4
+00:00:27,283 --> 00:00:33,999
+And if you change your mind, that's fine. Put the parts back together, and you get your stem back, just as it was.
+
+5
+00:00:34,517 --> 00:00:39,890
+Next, the tempo. If you slow the song down, the pitch stays right where it is.
+
+6
+00:00:43,950 --> 00:00:49,044
+And the key works the other way round. You move the key, and the speed doesn't change.
+
+7
+00:00:53,750 --> 00:00:58,221
+Now, press Chords, and you'll see the chords moving along with the music.
+
+8
+00:01:01,483 --> 00:01:07,093
+You can also open the notes of a single instrument, and even save them as a MIDI file.
+
+9
+00:01:08,450 --> 00:01:14,494
+Just remember, the app is listening by ear, like you and me, so check the notes before you play them.
+
+10
+00:01:15,017 --> 00:01:20,203
+If a stem is out of place, or you've recorded your own part, open its edit window.
+
+11
+00:01:20,717 --> 00:01:27,892
+Here you can move it, trim it, or swap it for your own recording. The original is kept, so you can always go back.
+
+12
+00:01:28,417 --> 00:01:34,097
+When you're happy, press Download all. You get the stems in the tempo and the key that you're hearing.
+
+13
+00:01:34,650 --> 00:01:40,051
+Or, if you work in FL Studio, or something like it, just drag a stem straight in.

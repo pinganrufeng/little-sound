@@ -1,0 +1,51 @@
+1
+00:00:02,850 --> 00:00:07,721
+So, the set is ready, and it's time to play. Switch from Design to Live.
+
+2
+00:00:08,250 --> 00:00:13,543
+This screen is made for the stage. It's big, it's simple, and it doesn't go to sleep.
+
+3
+00:00:14,050 --> 00:00:17,475
+Press the space bar, wait for the count, and in you go.
+
+4
+00:00:22,450 --> 00:00:29,551
+Now, watch what happens when I press pause. It doesn't stop in the middle of a beat. It waits for the next bar line.
+
+5
+00:00:31,817 --> 00:00:37,493
+Alright, the next song. Press the right arrow, and it's lined up, while this one keeps playing.
+
+6
+00:00:38,150 --> 00:00:41,983
+And when you're ready, press Shift and Enter, and you're in the next song.
+
+7
+00:00:54,683 --> 00:00:58,746
+If a part is on hold, you just press Enter, and the song goes on.
+
+8
+00:01:02,717 --> 00:01:08,305
+But what if both of your hands are busy? Then use your foot. Press Pedal, MIDI.
+
+9
+00:01:08,817 --> 00:01:13,745
+Next to the action you want, press Learn, step on your pedal once, and that's it.
+
+10
+00:01:14,517 --> 00:01:19,716
+You can also send the click only to the band's earphones, so the audience never hears it.
+
+11
+00:01:20,217 --> 00:01:25,685
+The simplest way is a splitter cable. The click goes left, and the music goes right.
+
+12
+00:01:26,483 --> 00:01:32,687
+And please, rehearse with the same cables, the same pedal, and the same speakers you'll have on the day.
+
+13
+00:01:33,250 --> 00:01:36,060
+Next, we give the singer a screen of their own.

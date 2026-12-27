@@ -21,7 +21,7 @@ it. It quits when the app closes.
 | `app/src/i18n.ts` | Every word in the app, in English and 中文 |
 | `app/src-tauri/` | The desktop shell and the installer settings |
 | `engine/littlesound_engine/separators/` | The models that split songs |
-| `engine/littlesound_engine/` | Everything else the engine does: reading and writing audio, tempo and key, the queue, exports, notes, samples, updates |
+| `engine/littlesound_engine/` | Everything else the engine does: reading and writing audio, tempo and key, the queue, exports, notes, samples, updates, tutorials, feedback |
 | `scripts/` | Building, testing and downloading models |
 | `docs/releases/` | The text of each release page |
 | `.github/workflows/` | The installer build, and the copy to the public downloads page |
@@ -53,9 +53,6 @@ npx tauri dev                                     # desktop window, starts the e
 # or, in a normal browser:  ../scripts/dev.sh  then open http://localhost:5173/?engine=8765&token=dev
 ```
 
-`python scripts/make_test_song.py out/` writes a synthetic 4-part song with its true parts,
-for measuring separation without copyrighted music.
-
 `python scripts/make_test_song.py out/` writes a made-up song along with its true stems, so you can measure
 a split without using anyone's music.
 
@@ -66,6 +63,18 @@ and tries it on an emulated phone, with its screen off for some minutes (`script
 the branch `android-build`. Then sign the unsigned version with `scripts/sign_android.sh` and commit
 `app/public-stage/app.apk`: the installer takes it along, and the laptop gives it to the tablets. The key is
 never in this repository. The app only has to be built again when something in `android/` changes.
+
+## The tutorial videos
+
+The app lists them from `engine/littlesound_engine/tutorials/videos.json`. The overview is in that folder and comes with
+the installer. The others are on the public page, in the release `tutorials`, which the branch `tutorial-videos` fills by
+itself on every push. To redo a video, give it a new file name, commit it to that branch, put the name in `videos.json` and
+run `python scripts/tutorial_list.py <folder with all the videos>`. Older versions of the app keep looking for the old file, so don't delete it.
+
+## Dragging inside the window
+
+Don't use HTML's `draggable`. It works in a browser, but in the installed app Windows gives those drags to the window, because
+the window accepts dropped files. Use `startDrag` from `app/src/components/dragList.ts`.
 
 ## Build the installer
 
@@ -89,7 +98,7 @@ PC without WebView2 (Windows 11 has it) needs internet to install.
 
 ## Make a new version
 
-1. Raise the version number in `app/package.json`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/Cargo.toml` and the engine's `__init__.py`.
+1. Raise the version number in `app/package.json` and `app/package-lock.json`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/Cargo.toml` and the engine's `__init__.py`.
 2. Add an entry at the top of [CHANGELOG.md](../CHANGELOG.md), and a row in its table.
 3. Write `docs/releases/<version>.md`, the text people see on the downloads page. Use the last one as a model: say what they can do now, one thing per line.
 4. Put one or two sentences in `scripts/whats_new.json`. The app shows them when it offers the update.

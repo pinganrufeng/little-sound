@@ -17,6 +17,7 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 
 | Version | Date | In short |
 |---|---|---|
+| [3.4.0](#340--2026-12-27-tutorials-inside-the-app-and-dragging-that-works) | 2026-12-27 | Tutorial videos and a feedback button in Settings; dragging songs and sections works in the installed app |
 | [3.3.0](#330--2026-12-26-a-set-in-one-file-and-an-app-for-the-stage) | 2026-12-26 | Save a set as one file for another PC; an Android app that keeps the click going in a pocket |
 | [3.2.0](#320--2026-12-26-the-stage-on-every-tablet) | 2026-12-26 | The singer and the band follow Live mode on their own tablets, ask for things, and hear the click |
 | [3.1.0](#310--2026-12-25-a-real-stage) | 2026-12-25 | Live mode gets a stage, lyrics and the arrangement in words; icons on the stems |
@@ -48,6 +49,48 @@ clean a split is, and higher is better. The *E7440* is the laptop the app has to
 | [1.0.0](#100--2026-12-18-first-version) | 2026-12-18 | The first version: four stems, a mixer and downloads |
 
 Ideas that are not built yet are under [Still to come](#still-to-come), at the end.
+
+---
+
+## 3.4.0 · 2026-12-27: tutorials inside the app, and dragging that works
+
+**Why:** 顾平安 wanted "tutorials running through how to use the major features in the app", offered the first time somebody
+opens it and easy to ignore, with a button in Settings for later. Then: "is there a way to reach out maybe from the
+app", first to GitHub, and then "I think email is better". And before the release: "run through the software to see if
+there is any bug. Make sure you can actually move the song up the list just by dragging, not only by click or using the
+keyboard. The same applies for the section part when placing it into the arrangement box."
+
+**What we found:**
+- Dragging songs and sections had never worked in the installed app. Windows gives every drag that a page starts to the
+  window, because the window accepts dropped files. In a browser, where we test, it always worked. So the ▲ ▼ keys
+  of 1.4.5 covered up a bug: we had put it down to a touchpad being fiddly.
+- After you touched a volume slider with the mouse, the slider kept the keyboard. Space did nothing any more, and neither did
+  a foot pedal that works like a keyboard. On a stage that means the pedal is dead after one volume change.
+- F5, Ctrl+R and the right-click menu could reload the page inside the window, which stops the music.
+- Deleting a song while it was being split further showed an error for a song that no longer exists.
+- The first time a song's beat was measured, a change made to the song in the same few seconds could be lost.
+- GitHub issues need an account and are public, so they don't suit the people who would write to us. An email does.
+
+**What changed:**
+- 14 short **tutorials**, about 23 minutes in all, with an English voice and subtitles in English and 中文. The overview
+  comes with the app. The others are downloaded from the public page the first time you watch one, checked by their
+  SHA-256, and kept until you delete them (`tutorials/`). They also carry on after a broken connection.
+- Somebody who opens the app for the first time is asked once whether they want to see the overview.
+- **Send feedback** in Settings opens the email program with a message to pinganrufengstudios@gmail.com already started: the
+  version of the app and of Windows, the memory and the last error. Song names and folders are taken out first, and
+  the user sends it (`feedback.py`). Without an email program, the address and the details can be copied. The address is also
+  on the page that appears when the engine doesn't start.
+- Songs, sections and blocks are dragged with our own code now (`dragList.ts`), not with the browser's. A line
+  shows where the thing will go, long lists scroll along, and Esc stops it.
+- Sliders, lists and tick boxes let go of the keyboard after the mouse used them (`keys.ts`). F5, Ctrl+R and the
+  right-click menu no longer do anything in the app, except copy and paste in text boxes.
+- Buttons that are switched on stay readable, also under the mouse.
+
+**How it was checked:** dragging was tried with a real mouse press, move and release: first to last, last to first, to the middle,
+outside the list, a section to the start and the end, a block forward and back, and typing in a section's name afterwards. A
+program then pressed about 1,700 random buttons, keys and sliders on every page in both languages, each time on a copy of real songs. That
+is how the last two bugs above were found. The videos were downloaded, played, deleted and downloaded again. Not tried yet:
+opening the email program on a real Windows PC, and dragging with a finger on a touch screen.
 
 ---
 

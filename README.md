@@ -17,7 +17,7 @@ To get there, the app first takes each song apart into vocals, drums, bass and m
 as useful at home, for learning a song, rearranging it or sampling it.
 
 It runs on your own Windows PC. Your music is never uploaded and you don't need an account. After
-installing, it works without internet.
+installing, it works without internet. It only goes online when you ask for an update or a tutorial.
 
 ![Live mode: the stage, the song written out in words, the lyrics, and the set on the right](docs/pictures/live.jpg)
 
@@ -29,6 +29,8 @@ installing, it works without internet.
 3. Choose **Quick**, **Normal** or **Cleaner**, then start. With Quick and Normal you can listen while it is still working.
 4. Solo, mute and mix the parts, called *stems*. When you like what you hear, press **Download**.
 5. To play live, open **Project mode**, make a set and add your songs. Set each one up in **Design**, and switch to **Live** on stage.
+
+Prefer to watch? There are [14 short tutorials](https://github.com/pinganrufeng/little-sound-downloads/releases/tag/tutorials), also in the app under **Settings → Watch the tutorials**.
 
 Splitting is heavy work, so a laptop without a graphics card needs patience. You can pause, close the
 app, and continue later.
@@ -72,7 +74,12 @@ app, and continue later.
 - No splitter is perfect. A little of one instrument can still be heard in another, most often between guitar, piano and strings.
 - Notes and chords are the app's best guess. Check them before you play from them, above all in fast parts.
 - **Cleaner** gives better guitar and piano, but it needs a model file you find and load yourself, and 8 GB of memory. The file has no published licence, so it is not part of the app.
-- Dragging into a DAW, pedals and earphone outputs have been tested with simulated devices, not with real gear yet. Rehearse with your own setup before a show.
+- Dragging into a DAW, pedals, earphone outputs and the Android app have been tested with simulated devices, not with real gear yet. Rehearse with your own setup before a show.
+
+## Tell us
+
+Something is broken, or you have an idea? Open **Settings** and press **Send feedback**. It starts an email to
+[pinganrufengstudios@gmail.com](mailto:pinganrufengstudios@gmail.com), and you send it yourself.
 
 ## Read more
 

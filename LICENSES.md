@@ -17,6 +17,8 @@
 | ONNX (Python package, prepares the add-on model) | ONNX project | Apache-2.0 | |
 | tauri-plugin-drag (stems dragged out of the window) | CrabNebula, `crabnebula-dev/drag-rs` | MIT / Apache-2.0 | |
 | Tauri, React, FastAPI, Uvicorn, NumPy, soundfile | | MIT / Apache-2.0 / BSD | |
+| Tutorial videos: music | Josh Woodward: "Already There", "Let It In", "I Will Not Let You Let Me Down" (CC BY 3.0), "Release", "As I Am" (CC BY 4.0) | | Changed: split into stems and mixed anew. The credit is at the end of each video; keep it there. |
+| Tutorial videos: voice | Kokoro-82M, voice af_heart | Apache-2.0 | Only the recordings are used; the model is not in the app. |
 | Inter, Noto Sans SC fonts | Fontsource packages | SIL Open Font License 1.1 | Bundled, so the app needs no internet for fonts. |
 
 The 小音 logo and app icon in `assets/` are original artwork made for this project.

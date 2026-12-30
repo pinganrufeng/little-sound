@@ -78,6 +78,10 @@
 
 - [更新记录](CHANGELOG.md)
 - [开发说明](docs/DEVELOPING.md)
-- [许可证](LICENSES.md)
+- [别人的模型和工具，以及它们的许可证](LICENSES.md)
+
+## 许可证
+
+小音的代码采用 [MIT 许可证](LICENSE)，可以自由使用、修改和分享。分离模型、FFmpeg 和视频里的音乐属于各自的作者，遵守[它们自己的条款](LICENSES.md)。
 
 **Pinganrufeng Studios** 出品

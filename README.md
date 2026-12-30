@@ -85,7 +85,12 @@ Something is broken, or you have an idea? Open **Settings** and press **Send fee
 
 - [Version history](CHANGELOG.md): what changed in each version, and why
 - [How it is built](docs/DEVELOPING.md): for working on the code
-- [Licences](LICENSES.md): the models and tools inside, and who made them
+- [Other people's licences](LICENSES.md): the models and tools inside, and who made them
 - [Project mode: the first idea](docs/project-mode-first-idea.md): the notes it all started from
+
+## Licence
+
+The code of 小音 is free to use, change and share under the [MIT licence](LICENSE). The splitting models, FFmpeg and the
+music in the videos belong to their makers and keep [their own terms](LICENSES.md).
 
 Made by **Pinganrufeng Studios**.

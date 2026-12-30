@@ -1,5 +1,7 @@
 # Licences to check before a commercial release
 
+The code written for 小音 is under the MIT licence, see [LICENSE](LICENSE). It does not cover the parts below, which other people made.
+
 | Part | Where it comes from | Code licence | Notes |
 |---|---|---|---|
 | MDX-Net models (`kuielab_a_vocals/drums/bass.onnx`) | KUIELab, Music Demixing Challenge 2021. ONNX files from the UVR model repository (`TRvlvr/model_repo` releases) | `kuielab/mdx-net-submission` and `kuielab/mdx-net` are MIT | The weights were trained on MUSDB18-HQ, a dataset licensed for research. Ask KUIELab in writing whether the weights may ship in a paid product. |
